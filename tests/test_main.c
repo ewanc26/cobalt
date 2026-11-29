@@ -24,6 +24,7 @@
 #include "atproto/actors.h"
 #include "atproto/session.h"
 #include "atproto/feed.h"
+#include "atproto/live.h"
 #include "atproto/external_card.h"
 #include "atproto/notifications.h"
 #include "atproto/report.h"
@@ -4399,6 +4400,105 @@ test_popup_link_qr(void)
    CHECK(cobalt_popup_text_is_link("http://x"));
 }
 
+/* Live updates (cobalt#299): the follow set, the commit filter and the queue. */
+static void
+test_live_follows(void)
+{
+   begin("live follows");
+   cobalt_live_follows f;
+   cobalt_live_follows_clear(&f);
+   CHECK(cobalt_live_follows_add(&f, "did:plc:alice"));
+   CHECK(!cobalt_live_follows_add(&f, "did:plc:alice")); /* duplicate */
+   CHECK(!cobalt_live_follows_add(&f, ""));
+   CHECK(!cobalt_live_follows_add(&f, NULL));
+   CHECK(cobalt_live_follows_has(&f, "did:plc:alice"));
+   CHECK(!cobalt_live_follows_has(&f, "did:plc:bob"));
+   CHECK(f.count == 1 && f.left_out == 2);
+
+   /* A DID too long for its slot is refused, never truncated into a match. */
+   char long_did[COBALT_LIVE_DID_MAX + 8];
+   memset(long_did, 'x', sizeof long_did - 1);
+   long_did[sizeof long_did - 1] = '\0';
+   CHECK(!cobalt_live_follows_add(&f, long_did));
+   CHECK(!cobalt_live_follows_has(&f, long_did));
+
+   /* Past the cap the rest are counted as left out, not silently lost. */
+   char did[32];
+   for (int i = 0; i < COBALT_LIVE_DIDS_MAX + 5; i++) {
+      snprintf(did, sizeof did, "did:plc:user%d", i);
+      cobalt_live_follows_add(&f, did);
+   }
+   CHECK(f.count == COBALT_LIVE_DIDS_MAX);
+   /* Left out so far: the empty and NULL adds (2), the over-long DID (1), and
+    * the loop's adds past the cap. The loop makes COBALT_LIVE_DIDS_MAX + 5
+    * adds, and alice already holds one of the slots, so 99 succeed and the
+    * other 6 are refused. */
+   CHECK(f.left_out == 2 + 1 + 6);
+   cobalt_live_follows_clear(&f);
+   CHECK(f.count == 0 && f.left_out == 0);
+}
+
+static void
+test_live_commit_filter(void)
+{
+   begin("live commit filter");
+   cobalt_live_follows f;
+   cobalt_live_follows_clear(&f);
+   cobalt_live_follows_add(&f, "did:plc:alice");
+   const char *post = "app.bsky.feed.post";
+
+   CHECK(cobalt_live_commit_wanted(&f, "create", post, "did:plc:alice"));
+   /* Deletes and edits are not new posts. */
+   CHECK(!cobalt_live_commit_wanted(&f, "delete", post, "did:plc:alice"));
+   CHECK(!cobalt_live_commit_wanted(&f, "update", post, "did:plc:alice"));
+   /* Other collections from the same account. */
+   CHECK(!cobalt_live_commit_wanted(&f, "create", "app.bsky.feed.like",
+                                    "did:plc:alice"));
+   /* Accounts that are not followed. */
+   CHECK(!cobalt_live_commit_wanted(&f, "create", post, "did:plc:mallory"));
+   /* Malformed or missing fields. */
+   CHECK(!cobalt_live_commit_wanted(&f, NULL, post, "did:plc:alice"));
+   CHECK(!cobalt_live_commit_wanted(&f, "create", NULL, "did:plc:alice"));
+   CHECK(!cobalt_live_commit_wanted(&f, "create", post, NULL));
+   CHECK(!cobalt_live_commit_wanted(&f, "create", post, ""));
+   CHECK(!cobalt_live_commit_wanted(NULL, "create", post, "did:plc:alice"));
+}
+
+static void
+test_live_queue(void)
+{
+   begin("live queue");
+   cobalt_live_queue q;
+   cobalt_live_queue_clear(&q);
+   CHECK(cobalt_live_queue_pending(&q) == 0);
+
+   /* A duplicate URI, as a replayed event would send, counts once. */
+   CHECK(cobalt_live_queue_push(&q, "at://did:plc:a/app.bsky.feed.post/1",
+                                "did:plc:a"));
+   CHECK(!cobalt_live_queue_push(&q, "at://did:plc:a/app.bsky.feed.post/1",
+                                 "did:plc:a"));
+   CHECK(!cobalt_live_queue_push(&q, "", "did:plc:a"));
+   CHECK(q.count == 1 && cobalt_live_queue_pending(&q) == 1);
+
+   /* Overflow drops the oldest, keeps the newest, and counts the drop. */
+   char uri[COBALT_LIVE_URI_MAX];
+   for (int i = 2; i <= COBALT_LIVE_QUEUE_MAX + 3; i++) {
+      snprintf(uri, sizeof uri, "at://did:plc:a/app.bsky.feed.post/%d", i);
+      CHECK(cobalt_live_queue_push(&q, uri, "did:plc:a"));
+   }
+   CHECK(q.count == COBALT_LIVE_QUEUE_MAX);
+   CHECK(q.overflowed == 3);
+   CHECK(cobalt_live_queue_pending(&q) == COBALT_LIVE_QUEUE_MAX + 3);
+   snprintf(uri, sizeof uri, "at://did:plc:a/app.bsky.feed.post/%d",
+            COBALT_LIVE_QUEUE_MAX + 3);
+   CHECK(strcmp(q.items[q.count - 1].uri, uri) == 0);
+   /* The first survivor is the oldest that was not dropped. */
+   CHECK(strcmp(q.items[0].uri, "at://did:plc:a/app.bsky.feed.post/4") == 0);
+
+   cobalt_live_queue_clear(&q);
+   CHECK(q.count == 0 && q.overflowed == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -4500,6 +4600,9 @@ main(int argc, char **argv)
    test_image_circle_mask();
    test_postcard_contain_fit();
    test_imageview();
+   test_live_follows();
+   test_live_commit_filter();
+   test_live_queue();
 
    printf("\n%d checks, %d failures\n", s_checks, s_failures);
    return s_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
