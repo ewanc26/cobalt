@@ -7,6 +7,11 @@
 void
 cobalt_session_teardown_agent(void)
 {
+   /* The follow set is the account's: it must not decide which posts the next
+    * account's live updates admit. */
+   SDL_LockMutex(g_session.lock);
+   cobalt_live_follows_clear(&g_session.live_follows);
+   SDL_UnlockMutex(g_session.lock);
    if (g_session.wf) {
       wf_agent_free(g_session.wf);
       g_session.wf = NULL;

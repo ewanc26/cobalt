@@ -116,6 +116,66 @@ cobalt_session_run_following(const cobalt_job_input *in, cobalt_job_result *r,
                   "Not following anyone.");
 }
 
+/* Live updates (#299) need the account's follows before the stream can be told
+ * whose posts to admit. Paging stops at the set's own cap: an account with more
+ * follows than COBALT_LIVE_DIDS_MAX has its first COBALT_LIVE_DIDS_MAX watched,
+ * which is the documented limit, not a silent one. The fetch runs here, on the
+ * worker, and the result replaces the set only when every page succeeded, so a
+ * half-read list never narrows what the stream admits. */
+#define LIVE_FOLLOWS_MAX_PAGES 6
+
+void
+cobalt_session_run_live_follows(const cobalt_job_input *in, cobalt_job_result *r,
+              cobalt_auth_state *state)
+{
+   (void) in;
+   const char *did = cobalt_session_did();
+   if (!g_session.wf || !did || did[0] == '\0') {
+      cobalt_session_set_message(r, "Sign in first.");
+      return;
+   }
+
+   cobalt_live_follows fresh;
+   cobalt_live_follows_clear(&fresh);
+   char cursor[COBALT_CURSOR_MAX] = "";
+   for (int page = 0; page < LIVE_FOLLOWS_MAX_PAGES; page++) {
+      wf_agent_actor_list wf_list;
+      memset(&wf_list, 0, sizeof(wf_list));
+      const wf_status status =
+         wf_agent_get_follows_typed(g_session.wf, did, COBALT_SESSION_PAGE,
+                                    cursor[0] ? cursor : NULL, &wf_list);
+      if (status != WF_OK) {
+         COBALT_LOGW("session: live follows fetch failed (%d)", (int) status);
+         cobalt_session_set_message(r, "Could not load your follows for live updates (wolfram status %d).",
+                     (int) status);
+         *state = COBALT_AUTH_SIGNED_IN;
+         return;
+      }
+      for (size_t i = 0; i < wf_list.actor_count; i++) {
+         if (wf_list.actors[i].did) cobalt_live_follows_add(&fresh, wf_list.actors[i].did);
+      }
+      cursor[0] = '\0';
+      if (wf_list.cursor) snprintf(cursor, sizeof cursor, "%s", wf_list.cursor);
+      wf_agent_actor_list_free(&wf_list);
+      if (cursor[0] == '\0' || fresh.count >= COBALT_LIVE_DIDS_MAX) break;
+   }
+
+   SDL_LockMutex(g_session.lock);
+   g_session.live_follows = fresh;
+   SDL_UnlockMutex(g_session.lock);
+   COBALT_LOGI("session: live follow set holds %d accounts", fresh.count);
+   *state = COBALT_AUTH_SIGNED_IN;
+   r->ok = true;
+}
+
+bool
+cobalt_session_begin_live_follows(void)
+{
+   cobalt_job_input in;
+   memset(&in, 0, sizeof(in));
+   return cobalt_session_submit(COBALT_JOB_LIVE_FOLLOWS, &in);
+}
+
 /* getRepostedBy is the same shape as the followers fetches — a plain actor
  * list keyed by a URI instead of a DID — so it rides run_actor_list. */
 void
