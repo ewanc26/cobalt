@@ -262,6 +262,11 @@ bool cobalt_session_begin_bookmark(const char *uri, bool bookmarked);
  */
 const cobalt_feed *cobalt_session_feed(void);
 
+/* True when the shared feed window holds the home timeline, not a custom feed
+ * or search. Live updates admit only the followed accounts' posts, so only the
+ * home timeline can show them. Read on the UI thread. */
+bool cobalt_session_feed_is_home(void);
+
 /*
  * Fetch the conversation around `uri`. Replaces whatever thread was loaded.
  */

@@ -1477,6 +1477,12 @@ cobalt_session_feed(void)
 }
 
 bool
+cobalt_session_feed_is_home(void)
+{
+   return g_session.feed_source == 0;
+}
+
+bool
 cobalt_session_begin_bookmarks(bool paging)
 {
    cobalt_job_input in;
