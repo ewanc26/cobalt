@@ -74,6 +74,9 @@ typedef struct cobalt_app cobalt_app;
 cobalt_app *cobalt_app_create(void);
 void cobalt_app_destroy(cobalt_app *app);
 
+/* The Live updates setting, for the frame loop's stream sync (live_sync.h). */
+bool cobalt_app_live_updates(const cobalt_app *app);
+
 /* Index of the highlighted home entry; lets tests navigate without guessing. */
 int cobalt_app_home_selection(const cobalt_app *app);
 cobalt_screen cobalt_app_screen(const cobalt_app *app);

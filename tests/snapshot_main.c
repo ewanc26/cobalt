@@ -1747,7 +1747,10 @@ main(int argc, char **argv)
       }
 
       /* Reset from a non-default state. It restores all three, including the
-       * light palette and the normal post size, and saves that. */
+       * light palette and the normal post size, and saves that. Live updates
+       * sits between High contrast and Reset, so Reset is two rows down. */
+      frame(COBALT_BTN_DOWN);
+      settle(2);
       frame(COBALT_BTN_DOWN);
       settle(2);
       frame(COBALT_BTN_CONFIRM);
@@ -1755,6 +1758,7 @@ main(int argc, char **argv)
       CHECK(g_app->settings.theme == COBALT_THEME_LIGHT);
       CHECK(g_app->settings.text_scale == COBALT_TEXT_SCALE_NORMAL);
       CHECK(!g_app->settings.high_contrast);
+      CHECK(g_app->settings.live_updates);
       CHECK(cobalt_theme_current() == COBALT_THEME_LIGHT);
       CHECK(!cobalt_theme_high_contrast());
       CHECK(cobalt_render_text_scale(g_drc) == (int) COBALT_TEXT_SCALE_NORMAL);
@@ -1783,7 +1787,8 @@ main(int argc, char **argv)
       settle(4);
       CHECK(cobalt_theme_current() == COBALT_THEME_DARK);
 
-      tap(100, settings_row_y(3));
+      /* Reset is row 4 now that Live updates sits above it. */
+      tap(100, settings_row_y(4));
       settle(4);
       CHECK(g_app->settings.theme == COBALT_THEME_LIGHT);
       CHECK(g_app->settings.text_scale == COBALT_TEXT_SCALE_NORMAL);
