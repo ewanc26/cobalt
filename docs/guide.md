@@ -78,6 +78,8 @@ When a link points at an Atmosphere record, Cobalt asks the AppView for the rich
 
 ![A hydrated livestream card](screenshots/timeline-hydrated-livestream.png)
 
+**Live updates.** While Cobalt is open and you are signed in, new posts from the accounts you follow are noticed as they are posted. On the Home timeline, when you are at the top of the list, it refreshes itself a few seconds after the first one arrives, at most about once a minute. If you are further down, a pill at the top right says how many new posts there are; press + to show them. Live updates reads the first 100 accounts you follow, and it uses Bluesky's own Jetstream service, so it stops if that service is unreachable (the timeline then refreshes only when you ask). Turn it off in Settings; it stops as soon as Cobalt goes to the background.
+
 ## Thread
 
 ![Thread](screenshots/thread.png)
@@ -156,7 +158,7 @@ A labelled profile's avatar is covered by a lettered placeholder, and the counts
 
 ![Settings](screenshots/settings.png)
 
-Theme switches between Light, the Wii U menu's grey-white look, and Dark. Text scale sets post text to 100%, 115% (the default) or 130% without changing labels or buttons. High contrast uses a black ground, white text and brighter accents, and takes precedence over the theme. Reset to defaults puts all three back to Light, 115% and contrast off.
+Theme switches between Light, the Wii U menu's grey-white look, and Dark. Text scale sets post text to 100%, 115% (the default) or 130% without changing labels or buttons. High contrast uses a black ground, white text and brighter accents, and takes precedence over the theme. Live updates (On by default) controls whether new posts from the accounts you follow are picked up while Cobalt is open; see the Timeline section. Reset to defaults puts Light, 115%, contrast off and live updates on.
 
 Up and Down choose a row; A or a tap changes it. Every change applies immediately on both screens and is saved to the SD card, so it survives closing Cobalt. B goes back to the home menu. A failed save is reported under the rows and the setting still changes for this run.
 

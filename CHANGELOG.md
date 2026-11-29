@@ -7,6 +7,10 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ## [Unreleased]
 
+### Added
+
+- Live updates. While Cobalt is open and you are signed in, new posts from the accounts you follow are picked up as they are posted. On the Home timeline, at the top of the list, it refreshes by itself a few seconds after the first one arrives, at most about once a minute. Further down, a pill at the top right says how many new posts there are; press + to show them. It reads the first 100 accounts you follow, through Bluesky's Jetstream service, and stops when Cobalt goes to the background. Turn it off under Settings, Live updates. ([#299](https://github.com/ewanc26/cobalt/issues/299))
+
 ## [0.22.1] - 2026-11-28
 
 ### Fixed
