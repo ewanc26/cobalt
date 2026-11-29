@@ -51,6 +51,12 @@ typedef struct {
    int detail_for;
    /* Where the last TV draw put the column's marker, zero when it drew none. */
    SDL_Rect detail_more;
+
+   /* Live updates (cobalt#299), in SDL ticks: when posts first showed as
+    * pending, and when the timeline last refreshed itself for them. Zero means
+    * not set, so the first refresh is never held back by the clock. */
+   uint32_t live_seen_ms;
+   uint32_t live_refreshed_ms;
 } cobalt_timeline;
 
 void cobalt_timeline_init(cobalt_timeline *view);

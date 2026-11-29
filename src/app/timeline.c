@@ -1,4 +1,5 @@
 #include "app/timeline.h"
+#include "atproto/live_stream.h"
 #include "atproto/session.h"
 #include "ui/postcard.h"
 #include "util/log.h"
@@ -10,6 +11,13 @@
  * GamePad without dropping to a font size that is uncomfortable at arm's
  * length; the full post belongs in a thread view, which is not built yet. */
 #define TEXT_LINES 2
+
+/* Live updates: wait this long after a new post is first seen before refreshing
+ * by itself, because the AppView indexes a post after Jetstream announces it and
+ * a refresh straight away can miss it. At most one automatic refresh per
+ * LIVE_REFRESH_MS, so a busy account cannot make the timeline refresh constantly. */
+#define LIVE_SETTLE_MS 5000u
+#define LIVE_REFRESH_MS 45000u
 
 void
 cobalt_timeline_init(cobalt_timeline *view)
@@ -64,9 +72,36 @@ cobalt_timeline_update_feed(cobalt_timeline *view, const cobalt_input *in,
    if (cobalt_input_pressed(in, COBALT_BTN_MENU) && !busy) {
       COBALT_LOGI("timeline: refresh requested");
       if (load && load(false)) {
+         cobalt_live_take_pending(); /* the fetch brings those posts in */
          cobalt_timeline_rewind(view);
       }
       return COBALT_TIMELINE_STAY;
+   }
+
+   /* Live updates (cobalt#299). Only the home timeline can hold followed
+    * accounts' posts, so a custom feed never refreshes for them. At the top,
+    * after a short settle, refresh by itself, at most once per LIVE_REFRESH_MS.
+    * Anywhere else the pill waits for the Menu button, so the view never moves
+    * under someone reading further down. */
+   if (cobalt_session_feed_is_home() && cobalt_live_pending() > 0) {
+      const uint32_t now = SDL_GetTicks();
+      if (view->live_seen_ms == 0) {
+         view->live_seen_ms = now;
+      }
+      const bool settled = now - view->live_seen_ms >= LIVE_SETTLE_MS;
+      const bool spaced = view->live_refreshed_ms == 0 ||
+                          now - view->live_refreshed_ms >= LIVE_REFRESH_MS;
+      if (!busy && load && view->nav.selected == 0 && settled && spaced) {
+         COBALT_LOGI("timeline: refreshing for live updates");
+         if (load(false)) {
+            cobalt_live_take_pending();
+            cobalt_timeline_rewind(view);
+            view->live_refreshed_ms = now;
+            view->live_seen_ms = 0;
+         }
+      }
+   } else if (cobalt_live_pending() == 0) {
+      view->live_seen_ms = 0;
    }
 
    if (feed->count == 0) {
@@ -268,6 +303,26 @@ cobalt_timeline_draw_feed(cobalt_timeline *view, cobalt_render *r,
    }
 
    cobalt_listnav_draw_end(&view->nav, touchable, last_fitted);
+
+   /* The live-updates pill (cobalt#299). It is drawn over the corner of the list
+    * rather than inserted into it, so no card moves under a reader. */
+   if (cobalt_session_feed_is_home()) {
+      const int pending = cobalt_live_pending();
+      if (pending > 0) {
+         char label[48];
+         snprintf(label, sizeof(label), "%d new post%s  +: show", pending,
+                  pending == 1 ? "" : "s");
+         int text_w = 0;
+         cobalt_text_size(r, COBALT_FONT_CAPTION, label, &text_w, NULL);
+         const int text_h = cobalt_font_line_height(r, COBALT_FONT_CAPTION);
+         const int pad = m->pad_tile;
+         const SDL_Rect pill = { m->width - m->pad_edge - text_w - 2 * pad, top,
+                                 text_w + 2 * pad, text_h + pad };
+         cobalt_fill_rect(r, &pill, COBALT_COLOUR_PILL);
+         cobalt_draw_text(r, COBALT_FONT_CAPTION, label, pill.x + pad,
+                          pill.y + (pill.h - text_h) / 2, COBALT_COLOUR_TEXT);
+      }
+   }
 
    /* A card taller than the viewport is still drawn whole; the strip keeps the
     * hint legible instead of printing it across the card. */
