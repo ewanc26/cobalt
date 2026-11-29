@@ -7,6 +7,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-11-29
+
 ### Added
 
 - Live updates. While Cobalt is open and you are signed in, new posts from the accounts you follow are picked up as they are posted. On the Home timeline, at the top of the list, it refreshes by itself a few seconds after the first one arrives, at most about once a minute. Further down, a pill at the top right says how many new posts there are; press + to show them. It reads the first 100 accounts you follow, through Bluesky's Jetstream service, and stops when Cobalt goes to the background. Turn it off under Settings, Live updates. ([#299](https://github.com/ewanc26/cobalt/issues/299))
@@ -411,7 +413,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 ### Added
 - First working client: app-password sign-in, timeline, threads, likes, reposts, composing, notifications, profiles and avatars.
 
-[Unreleased]: https://github.com/ewanc26/cobalt/compare/v0.22.1...HEAD
+[Unreleased]: https://github.com/ewanc26/cobalt/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/ewanc26/cobalt/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/ewanc26/cobalt/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/ewanc26/cobalt/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/ewanc26/cobalt/compare/v0.20.1...v0.21.0
