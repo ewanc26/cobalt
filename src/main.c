@@ -21,7 +21,9 @@
  */
 
 #include "app/app.h"
+#include "app/live_sync.h"
 #include "atproto/atproto.h"
+#include "atproto/live_stream.h"
 #include "atproto/external_card.h"
 #include "audio/sound.h"
 #include "atproto/session.h"
@@ -84,6 +86,10 @@ shutdown_all(cobalt_context *ctx)
       cobalt_app_destroy(ctx->app);
       ctx->app = NULL;
    }
+
+   /* The live-updates thread holds a Wolfram connection, so it is joined before
+    * the session that owns the Wolfram platform layer goes away. */
+   cobalt_live_stop();
 
    /* Before cobalt_atproto_shutdown(): the worker thread owns a wf_session, so
     * it has to be joined and its session freed while Wolfram's platform layer
@@ -304,6 +310,10 @@ pump_events(cobalt_context *ctx)
              * GX2 after this point is what leaves a console hung. */
             COBALT_LOGI("entering background");
             ctx->foreground = false;
+            /* Stop the stream now rather than on the next frame: a backgrounded
+             * app has no screen to refresh, and a stalled socket can hold up
+             * the release (cobalt#299). */
+            cobalt_live_stop();
             break;
 
          case SDL_APP_DIDENTERFOREGROUND:
@@ -372,6 +382,7 @@ main(int argc, char **argv)
       }
 
       const uint32_t t_update = SDL_GetTicks();
+      cobalt_live_sync(cobalt_app_live_updates(ctx.app), ctx.foreground);
       cobalt_app_update(ctx.app, &ctx.input, now);
 
       if (cobalt_app_should_quit(ctx.app)) {

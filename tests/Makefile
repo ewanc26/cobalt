@@ -127,6 +127,7 @@ UNIT_SOURCES := \
 	$(SRC)/atproto/feed.c \
 	$(SRC)/atproto/live.c \
 	$(SRC)/atproto/live_stream.c \
+	$(SRC)/app/live_sync.c \
 	$(SRC)/atproto/external_card.c \
 	$(SRC)/atproto/prefs.c \
 	$(SRC)/atproto/labels.c \
