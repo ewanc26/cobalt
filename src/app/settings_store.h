@@ -26,6 +26,9 @@ typedef struct {
    cobalt_theme theme;
    cobalt_text_scale text_scale;
    bool high_contrast;
+   /* Live timeline updates (cobalt#299). On by default; a file written before
+    * the key existed loads as on. */
+   bool live_updates;
 } cobalt_settings;
 
 void cobalt_settings_defaults(cobalt_settings *s);

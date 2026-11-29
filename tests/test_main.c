@@ -4499,6 +4499,31 @@ test_live_queue(void)
    CHECK(q.count == 0 && q.overflowed == 0);
 }
 
+/* The Live updates setting (cobalt#299): on by default, round-trips, and a file
+ * written before the key existed still loads with it on. */
+static void
+test_live_updates_setting(void)
+{
+   begin("live updates setting");
+   cobalt_settings s;
+   cobalt_settings_defaults(&s);
+   CHECK(s.live_updates);
+
+   char buf[256];
+   s.live_updates = false;
+   CHECK(cobalt_settings_encode(&s, buf, sizeof(buf)));
+   cobalt_settings back;
+   CHECK(cobalt_settings_decode(buf, strlen(buf), &back));
+   CHECK(!back.live_updates);
+
+   /* A v1 file from before the key existed: no live_updates line at all. */
+   const char *old = "cobalt-settings 1\ntheme=light\ntext_scale=1\n"
+                     "high_contrast=0\nend\n";
+   cobalt_settings loaded;
+   CHECK(cobalt_settings_decode(old, strlen(old), &loaded));
+   CHECK(loaded.live_updates);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -4603,6 +4628,7 @@ main(int argc, char **argv)
    test_live_follows();
    test_live_commit_filter();
    test_live_queue();
+   test_live_updates_setting();
 
    printf("\n%d checks, %d failures\n", s_checks, s_failures);
    return s_failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;

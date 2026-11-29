@@ -288,6 +288,12 @@ cobalt_app_home_selection(const cobalt_app *app)
    return app ? app->selected : 0;
 }
 
+bool
+cobalt_app_live_updates(const cobalt_app *app)
+{
+   return app && app->settings.live_updates;
+}
+
 void
 cobalt_app_destroy(cobalt_app *app)
 {

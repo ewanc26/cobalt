@@ -12,6 +12,7 @@ cobalt_settings_defaults(cobalt_settings *s)
       s->theme = COBALT_THEME_LIGHT;
       s->text_scale = COBALT_TEXT_SCALE_NORMAL;
       s->high_contrast = false;
+      s->live_updates = true;
    }
 }
 
@@ -50,8 +51,10 @@ cobalt_settings_encode(const cobalt_settings *s, char *out, size_t cap)
    c = *s;
    cobalt_settings_clamp(&c);
    theme = c.theme == COBALT_THEME_DARK ? "dark" : "light";
-   n = snprintf(out, cap, "%stheme=%s\ntext_scale=%d\nhigh_contrast=%d\nend\n",
-                HEADER, theme, (int) c.text_scale, c.high_contrast ? 1 : 0);
+   n = snprintf(out, cap,
+                "%stheme=%s\ntext_scale=%d\nhigh_contrast=%d\nlive_updates=%d\nend\n",
+                HEADER, theme, (int) c.text_scale, c.high_contrast ? 1 : 0,
+                c.live_updates ? 1 : 0);
    return n > 0 && (size_t) n < cap;
 }
 
@@ -125,6 +128,16 @@ apply_line(cobalt_settings *s, const char *line, size_t len)
       value_len = len - (sizeof(HIGH_CONTRAST) - 1);
       if (parse_bool(value, value_len, &flag)) {
          s->high_contrast = flag;
+      }
+      return;
+   }
+   static const char LIVE_UPDATES[] = "live_updates=";
+   if (len >= sizeof(LIVE_UPDATES) - 1 &&
+       memcmp(line, LIVE_UPDATES, sizeof(LIVE_UPDATES) - 1) == 0) {
+      value = line + sizeof(LIVE_UPDATES) - 1;
+      value_len = len - (sizeof(LIVE_UPDATES) - 1);
+      if (parse_bool(value, value_len, &flag)) {
+         s->live_updates = flag;
       }
    }
 }

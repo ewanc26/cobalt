@@ -9,6 +9,7 @@ typedef enum {
    SETTINGS_ROW_THEME = 0,
    SETTINGS_ROW_TEXT_SCALE,
    SETTINGS_ROW_HIGH_CONTRAST,
+   SETTINGS_ROW_LIVE_UPDATES,
    SETTINGS_ROW_RESET,
    SETTINGS_ROW_COUNT,
 } settings_row;
@@ -96,6 +97,16 @@ toggle_row(cobalt_app *app, int row)
                   app->settings.high_contrast ? "on" : "off");
          break;
 
+      case SETTINGS_ROW_LIVE_UPDATES:
+         /* Turning it off stops the stream on the next frame (cobalt_app's
+          * live sync); turning it on starts it once the follow list loads. */
+         app->settings.live_updates = !app->settings.live_updates;
+         COBALT_LOGI("settings: live updates -> %s",
+                     app->settings.live_updates ? "on" : "off");
+         snprintf(saved, sizeof(saved), "Live updates %s.",
+                  app->settings.live_updates ? "on" : "off");
+         break;
+
       case SETTINGS_ROW_RESET:
          cobalt_settings_defaults(&app->settings);
          apply_palette(app);
@@ -159,12 +170,13 @@ cobalt_settings_view_draw(cobalt_app *app, cobalt_render *r,
    const int heading_h = cobalt_font_line_height(r, COBALT_FONT_HEADING);
    const int caption_h = cobalt_font_line_height(r, COBALT_FONT_CAPTION);
    const char *const LABELS[SETTINGS_ROW_COUNT] = {
-      "Theme", "Text scale", "High contrast", "Reset to defaults",
+      "Theme", "Text scale", "High contrast", "Live updates", "Reset to defaults",
    };
    const char *const VALUES[SETTINGS_ROW_COUNT] = {
       app->settings.theme == COBALT_THEME_DARK ? "Dark" : "Light",
       text_scale_value(app->settings.text_scale),
       app->settings.high_contrast ? "On" : "Off",
+      app->settings.live_updates ? "On" : "Off",
       "Reset",
    };
 
