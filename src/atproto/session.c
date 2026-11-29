@@ -129,6 +129,15 @@ cobalt_session_did(void)
    return g_session.did;
 }
 
+void
+cobalt_session_live_follows_copy(cobalt_live_follows *out)
+{
+   if (!out) return;
+   SDL_LockMutex(g_session.lock);
+   *out = g_session.live_follows;
+   SDL_UnlockMutex(g_session.lock);
+}
+
 const char *
 cobalt_session_pair_url(void)
 {
@@ -514,6 +523,7 @@ run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *sta
       case COBALT_JOB_PROFILE_TAB:  cobalt_session_run_profile_tab(in, &r, state); break;
       case COBALT_JOB_FOLLOWERS:    cobalt_session_run_followers(in, &r, state);    break;
       case COBALT_JOB_FOLLOWING:    cobalt_session_run_following(in, &r, state);    break;
+      case COBALT_JOB_LIVE_FOLLOWS: cobalt_session_run_live_follows(in, &r, state); break;
       case COBALT_JOB_LIKES:        cobalt_session_run_likes(in, &r, state);        break;
       case COBALT_JOB_REPOSTED_BY:  cobalt_session_run_reposted_by(in, &r, state); break;
       case COBALT_JOB_SEARCH_ACTORS: cobalt_session_run_search_actors(in, &r, state); break;

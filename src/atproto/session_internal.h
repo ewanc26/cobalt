@@ -23,6 +23,7 @@
 #include "atproto/notifications.h"
 #include "atproto/chat.h"
 #include "atproto/actor_profile.h"
+#include "atproto/live.h"
 #include "atproto/starter_packs.h"
 #include "cache/session_store.h"
 #include "util/clock.h"
@@ -227,6 +228,10 @@ typedef struct {
     int muted_thread_count;
     cobalt_actor_list followers;
     cobalt_actor_list following;
+    /* The account's own follows as the live-updates filter reads them. Filled
+     * by COBALT_JOB_LIVE_FOLLOWS, copied out under `lock`, never edited in
+     * place by the UI. */
+    cobalt_live_follows live_follows;
     char follow_actor[COBALT_POST_URI_MAX];
     /* getLikes/getRepostedBy share this one list: only one is on screen at
      * a time, and a fetch always resets it, so there is no cross-talk. */
@@ -292,6 +297,7 @@ void cobalt_session_run_feed(const cobalt_job_input *in, cobalt_job_result *r, c
 void cobalt_session_run_follow(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_followers(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_following(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
+void cobalt_session_run_live_follows(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_interaction(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state, bool is_like);
 void cobalt_session_run_likes(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_list_members(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);

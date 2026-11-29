@@ -99,6 +99,7 @@ typedef enum {
    COBALT_JOB_PROFILE_TAB,
    COBALT_JOB_FOLLOWERS,
    COBALT_JOB_FOLLOWING,
+   COBALT_JOB_LIVE_FOLLOWS,
    COBALT_JOB_SEARCH_POSTS,
    COBALT_JOB_SAVED_FEEDS,
    COBALT_JOB_FEED_DISCOVERY,
@@ -548,6 +549,13 @@ const cobalt_actor_list *cobalt_session_blocked_list(void);
  */
 bool cobalt_session_begin_followers(const char *actor, bool paging);
 bool cobalt_session_begin_following(const char *actor, bool paging);
+
+/* Fetch the signed-in account's follows, up to COBALT_LIVE_DIDS_MAX, into the
+ * session's live follow set. A job, so it never runs on the frame loop; the
+ * result is read back with cobalt_session_live_follows_copy(). */
+bool cobalt_session_begin_live_follows(void);
+struct cobalt_live_follows;
+void cobalt_session_live_follows_copy(struct cobalt_live_follows *out);
 
 /* Who liked or reposted the post at `uri` (app.bsky.feed.getLikes /
  * getRepostedBy). Results land in the shared likes list exposed by
