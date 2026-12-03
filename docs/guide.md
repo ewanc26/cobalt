@@ -174,4 +174,4 @@ Cobalt does not update itself, and there is no Updates screen. New versions come
 
 ## Diagnostics
 
-Paths, network state, the trust store, the Wolfram SDK, the session, and how many avatars and thumbnails have loaded. It is the first place to look when something does not work.
+Paths, network state, the trust store, the Wolfram SDK, the session, and how many avatars and thumbnails have loaded, one per row. Anything that would stop Cobalt working is shown in red. It is the first place to look when something does not work.
