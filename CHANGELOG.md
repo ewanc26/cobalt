@@ -7,6 +7,10 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ## [Unreleased]
 
+### Changed
+
+- Diagnostics lists each item with its label in a column of its own, and only the part that is wrong turns red. ([#326](https://github.com/ewanc26/cobalt/pull/326))
+
 ## [0.23.0] - 2026-11-29
 
 ### Added

@@ -20,35 +20,40 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
    const char *blocker = cobalt_session_blocker();
    const cobalt_http_state http = cobalt_http_get_state();
 
-   char lines[20][160];
+   /* One label and one value per row. A row is flagged when its value is the
+    * thing that blocks everything downstream, and only the value turns red. */
+   struct diag_row {
+      const char *label;
+      char value[160];
+      bool bad;
+   };
+   struct diag_row rows[20];
    int count = 0;
+#define ROW(lbl, isbad, ...)                                                      \
+   do {                                                                         \
+      rows[count].label = (lbl);                                                \
+      snprintf(rows[count].value, sizeof rows[count].value, __VA_ARGS__);       \
+      rows[count].bad = (isbad);                                                \
+      count++;                                                                  \
+   } while (0)
 
-   snprintf(lines[count++], sizeof(lines[0]), "Cobalt: %s",
-            cobalt_build_describe());
-   snprintf(lines[count++], sizeof(lines[0]), "Surface: %s (%dx%d) frame %u",
-            surface == COBALT_SURFACE_DRC ? "GamePad" : "TV", m->width, m->height,
-            (unsigned) app->frames);
-   snprintf(lines[count++], sizeof(lines[0]), "Content: %s",
-            cobalt_content_root() ? cobalt_content_root() : "NOT FOUND");
-   snprintf(lines[count++], sizeof(lines[0]), "Data: %s",
-            cobalt_data_root() ? cobalt_data_root() : "NOT FOUND");
-   snprintf(lines[count++], sizeof(lines[0]), "Network: %s (%s)",
-            cobalt_net_status_string(net), cobalt_net_local_address());
-   snprintf(lines[count++], sizeof(lines[0]), "Trust store: %s",
-            ca ? ca : "MISSING - run `make cacert`");
-   snprintf(lines[count++], sizeof(lines[0]), "Fetch client: %s",
-            cobalt_http_reason());
-   snprintf(lines[count++], sizeof(lines[0]), "%s / %s",
-            app->sdl_version, app->curl_version);
-   snprintf(lines[count++], sizeof(lines[0]), "ATProto SDK: %s",
-            cobalt_atproto_sdk_version());
-   snprintf(lines[count++], sizeof(lines[0]), "SDK status: %s",
-            cobalt_atproto_status_string());
-   snprintf(lines[count++], sizeof(lines[0]), "Sign-in: %s",
-            blocker ? blocker : "available");
-   snprintf(lines[count++], sizeof(lines[0]), "Net worker: %s",
-            cobalt_session_threaded() ? "background thread"
-                                      : "SYNCHRONOUS - requests stall the frame");
+   ROW("Cobalt", false, "%s", cobalt_build_describe());
+   ROW("Surface", false, "%s (%dx%d) frame %u",
+       surface == COBALT_SURFACE_DRC ? "GamePad" : "TV", m->width, m->height,
+       (unsigned) app->frames);
+   ROW("Content", !cobalt_content_root(), "%s",
+       cobalt_content_root() ? cobalt_content_root() : "NOT FOUND");
+   ROW("Data", !cobalt_data_root(), "%s", cobalt_data_root() ? cobalt_data_root() : "NOT FOUND");
+   ROW("Network", net != COBALT_NET_UP, "%s (%s)", cobalt_net_status_string(net),
+       cobalt_net_local_address());
+   ROW("Trust store", !ca, "%s", ca ? ca : "MISSING - run `make cacert`");
+   ROW("Fetch client", http != COBALT_HTTP_STATE_READY, "%s", cobalt_http_reason());
+   ROW("Libraries", false, "%s / %s", app->sdl_version, app->curl_version);
+   ROW("ATProto SDK", false, "%s", cobalt_atproto_sdk_version());
+   ROW("SDK status", false, "%s", cobalt_atproto_status_string());
+   ROW("Sign-in", blocker != NULL, "%s", blocker ? blocker : "available");
+   ROW("Net worker", !cobalt_session_threaded(), "%s",
+       cobalt_session_threaded() ? "background thread" : "SYNCHRONOUS - requests stall the frame");
 
    /*
     * Avatars fail quietly by design — a card falls back to its initial — so
@@ -57,15 +62,12 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
     */
    cobalt_imagecache *images = cobalt_render_images(r);
    if (!images) {
-      snprintf(lines[count++], sizeof(lines[0]), "Avatars: off (%s)",
-               cobalt_imagecache_supported() ? "cache unavailable"
-                                             : "no SDL2_image");
+      ROW("Avatars", false, "off (%s)",
+          cobalt_imagecache_supported() ? "cache unavailable" : "no SDL2_image");
    } else {
       int ready = 0, loading = 0, failed = 0;
       cobalt_imagecache_stats(images, &ready, &loading, &failed);
-      snprintf(lines[count++], sizeof(lines[0]),
-               "Avatars: %d ready, %d loading, %d failed", ready, loading,
-               failed);
+      ROW("Avatars", false, "%d ready, %d loading, %d failed", ready, loading, failed);
    }
 
    /* Same reasoning, same cache implementation, different instance — see
@@ -74,34 +76,29 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
     * likely to be large or slow than an avatar. */
    cobalt_imagecache *thumbs = cobalt_render_thumbs(r);
    if (!thumbs) {
-      snprintf(lines[count++], sizeof(lines[0]), "Thumbnails: off (%s)",
-               cobalt_imagecache_supported() ? "cache unavailable"
-                                             : "no SDL2_image");
+      ROW("Thumbnails", false, "off (%s)",
+          cobalt_imagecache_supported() ? "cache unavailable" : "no SDL2_image");
    } else {
       int ready = 0, loading = 0, failed = 0;
       cobalt_imagecache_stats(thumbs, &ready, &loading, &failed);
-      snprintf(lines[count++], sizeof(lines[0]),
-               "Thumbnails: %d ready, %d loading, %d failed", ready, loading,
-               failed);
+      ROW("Thumbnails", false, "%d ready, %d loading, %d failed", ready, loading, failed);
    }
 
    switch (cobalt_session_state()) {
       case COBALT_AUTH_SIGNED_IN:
-         snprintf(lines[count++], sizeof(lines[0]), "Session: %s at %s",
-                  cobalt_session_handle(), cobalt_session_service());
+         ROW("Session", false, "%s at %s", cobalt_session_handle(), cobalt_session_service());
          break;
       case COBALT_AUTH_WORKING:
-         snprintf(lines[count++], sizeof(lines[0]), "Session: request in flight");
+         ROW("Session", false, "request in flight");
          break;
       case COBALT_AUTH_SIGNED_OUT:
       default:
-         snprintf(lines[count++], sizeof(lines[0]), "Session: signed out%s",
-                  cobalt_session_has_saved() ? " (credentials stored)" : "");
+         ROW("Session", false, "signed out%s",
+             cobalt_session_has_saved() ? " (credentials stored)" : "");
          break;
    }
-
-   snprintf(lines[count++], sizeof(lines[0]), "Font: %s",
-            cobalt_render_has_font(r) ? "loaded" : "MISSING");
+   ROW("Font", !cobalt_render_has_font(r), "%s", cobalt_render_has_font(r) ? "loaded" : "MISSING");
+#undef ROW
 
    /* The GamePad panel is 480px tall and this list is long, so it drops to the
     * caption scale there rather than scrolling. The TV keeps body size. */
@@ -110,28 +107,30 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
 
    const int top = cobalt_content_top(r);
    SDL_Rect panel = { m->pad_edge, top, m->width - 2 * m->pad_edge,
-                      m->height - top - m->pad_edge - 40 };
+                      cobalt_content_bottom(r) - top };
    cobalt_draw_tile(r, &panel, 0.0f);
 
-   /* Squeeze the pitch so every line fits the panel instead of spilling. */
+   /* Squeeze the pitch so every row fits the panel instead of spilling. */
    int line_h = cobalt_font_line_height(r, font) + m->line_gap;
    const int fit = (panel.h - 2 * m->pad_tile) / (count > 0 ? count : 1);
    if (fit < line_h) {
       line_h = fit;
    }
+   int label_w = 0;
    for (int i = 0; i < count; i++) {
-      bool bad = (strstr(lines[i], "NOT FOUND") != NULL) ||
-                 (strstr(lines[i], "MISSING") != NULL) ||
-                 (strstr(lines[i], "SYNCHRONOUS") != NULL) ||
-                 (http != COBALT_HTTP_STATE_READY &&
-                  strncmp(lines[i], "Fetch client:", 13) == 0) ||
-                 (blocker != NULL && strncmp(lines[i], "Sign-in:", 8) == 0) ||
-                 (net != COBALT_NET_UP && strncmp(lines[i], "Network:", 8) == 0);
-
-      cobalt_draw_text_wrapped(r, font, lines[i],
-                               panel.x + m->pad_tile, panel.y + m->pad_tile + i * line_h,
-                               panel.w - 2 * m->pad_tile, 1,
-                               bad ? COBALT_COLOUR_ERROR : COBALT_COLOUR_TEXT);
+      int w = 0;
+      cobalt_text_size(r, font, rows[i].label, &w, NULL);
+      if (w > label_w) {
+         label_w = w;
+      }
    }
-
+   const int label_x = panel.x + m->pad_tile;
+   const int value_x = label_x + label_w + m->gap;
+   const int value_w = panel.x + panel.w - m->pad_tile - value_x;
+   for (int i = 0; i < count; i++) {
+      const int y = panel.y + m->pad_tile + i * line_h;
+      cobalt_draw_text(r, font, rows[i].label, label_x, y, COBALT_COLOUR_TEXT_DIM);
+      cobalt_draw_text_fitted(r, font, rows[i].value, value_x, y, value_w,
+                              rows[i].bad ? COBALT_COLOUR_ERROR : COBALT_COLOUR_TEXT);
+   }
 }
