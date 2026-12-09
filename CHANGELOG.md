@@ -9,6 +9,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Changed
 
+- The Wolfram pin moves from v0.50.1 to v0.57.0, the newest Wolfram release, in CI, the release check and the flow check. ([#327](https://github.com/ewanc26/cobalt/issues/327))
+
 - Diagnostics lists each item with its label in a column of its own, and only the part that is wrong turns red. ([#326](https://github.com/ewanc26/cobalt/pull/326))
 
 ## [0.23.0] - 2026-11-29
