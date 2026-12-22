@@ -9,9 +9,9 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Added
 
-- Each Wii U user now has their own sign-in, settings, drafts, queued posts and post language. The first user to start this version takes over what was saved before, so nobody is signed out. If Cobalt cannot tell which user is playing, it says so and saves nothing personal. The entropy seed is still shared by the console.
+- Each Wii U user now has their own sign-in, settings, drafts, queued posts and post language. The first user to start this version takes over what was saved before, so nobody is signed out. If Cobalt cannot tell which user is playing, it says so and saves nothing personal. The entropy seed is still shared by the console. ([#334](https://github.com/ewanc26/cobalt/pull/334))
 
-- Diagnostics shows memory use: in use, free and the largest block certain to fit, and any failed allocations with what they were for. The same figures go to the log at start-up, once a minute, at shutdown and after a failure.
+- Diagnostics shows memory use: in use, free and the largest block certain to fit, and any failed allocations with what they were for. The same figures go to the log at start-up, once a minute, at shutdown and after a failure. ([#334](https://github.com/ewanc26/cobalt/pull/334))
 
 ### Changed
 
