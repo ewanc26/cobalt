@@ -18,6 +18,7 @@
 #include "ui/postcard.h"
 #include "fixtures.h"
 #include "util/userdata.h"
+#include "util/heap.h"
 #include <SDL_ttf.h>
 
 #include <SDL.h>
@@ -26,6 +27,8 @@
 #include <string.h>
 
 static int failures, checks;
+
+void cobalt_test_set_heap(const cobalt_heap_numbers *numbers);
 
 /* Settings belong to the console user; the harness runs as one. */
 static const char *
@@ -602,6 +605,10 @@ main(int argc, char **argv)
    CHECK(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
    if (TTF_Init() != 0) { printf("TTF_Init failed\n"); return 1; }
    CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
+   /* Large, four-figure values, so Diagnostics shows its longest heap line. */
+   const cobalt_heap_numbers heap = { 1000u << 20, 900u << 20, 888u << 20,
+                                      12u << 20,   8u << 20 };
+   cobalt_test_set_heap(&heap);
    (void) cobalt_session_init();
    check_video_durations();
    cobalt_external_card_set_fetcher(fake_external_fetch);

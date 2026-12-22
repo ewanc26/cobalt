@@ -3,6 +3,7 @@
 
 #include "net/http.h"
 #include "util/log.h"
+#include "util/memreport.h"
 
 #include <SDL.h>
 
@@ -162,6 +163,7 @@ box_downscale(SDL_Surface *src, int sx, int sy, int sw, int sh, int dw, int dh)
    if (!dst) {
       COBALT_LOGW("imagecache: %dx%d surface allocation failed: %s", dw, dh,
                   SDL_GetError());
+      cobalt_mem_alloc_failed("image downscale", (size_t) dw * (size_t) dh * 4u);
       return NULL;
    }
 
@@ -361,6 +363,11 @@ decode(const unsigned char *data, size_t size)
    SDL_Surface *surface = IMG_Load_RW(rw, 1);
    if (!surface) {
       COBALT_LOGW("imagecache: decode failed: %s", IMG_GetError());
+      /* Most decode failures are bad bytes; only count the ones that say
+       * they ran out. The size is the compressed one. */
+      if (strstr(IMG_GetError(), "memory")) {
+         cobalt_mem_alloc_failed("image decode", size);
+      }
    }
    return surface;
 #else
@@ -387,11 +394,13 @@ load_one(const char *url, int max_dimension, cobalt_image_fit fit)
    /* Normalise before touching pixels: a decoder may hand back 24-bit RGB,
     * palettised data or a different channel order, and the scaler reads
     * 32-bit words directly. */
+   const size_t rgba_bytes = (size_t) decoded->w * (size_t) decoded->h * 4u;
    SDL_Surface *rgba =
       SDL_ConvertSurfaceFormat(decoded, SDL_PIXELFORMAT_ARGB8888, 0);
    SDL_FreeSurface(decoded);
    if (!rgba) {
       COBALT_LOGW("imagecache: format conversion failed: %s", SDL_GetError());
+      cobalt_mem_alloc_failed("image conversion", rgba_bytes);
       return NULL;
    }
 
@@ -547,6 +556,7 @@ cobalt_imagecache_create_sized(int max_dimension, cobalt_image_fit fit,
    cobalt_imagecache *cache =
       (cobalt_imagecache *) calloc(1, sizeof(cobalt_imagecache));
    if (!cache) {
+      cobalt_mem_alloc_failed("image cache", sizeof(cobalt_imagecache));
       return NULL;
    }
 

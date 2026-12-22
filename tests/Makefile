@@ -125,6 +125,7 @@ UNIT_SOURCES := \
 	$(SRC)/util/rng.c \
 	$(SRC)/util/clock.c \
 	$(SRC)/util/userdata.c \
+	$(SRC)/util/memreport.c \
 	$(SRC)/atproto/feed.c \
 	$(SRC)/atproto/live.c \
 	$(SRC)/atproto/live_stream.c \
@@ -171,6 +172,7 @@ TEST_BIN := $(OUT)/cobalt-tests
 #   net/net.c     - <nn/ac.h>
 #   util/log.c    - <coreinit/debug.h>, Aroma's logging module
 #   util/paths.c  - <whb/sdcard.h>
+#   util/heap.c   - <coreinit/memheap.h>
 # Those are covered by the hardware pass, which is the only place they can be.
 #
 # main.c is swept, and matters: it owns the startup and shutdown ordering, which
@@ -179,7 +181,7 @@ TEST_BIN := $(OUT)/cobalt-tests
 # link check below only because linkcheck_main.c supplies that binary's main().
 #---------------------------------------------------------------------------------
 SWEEP_SOURCES := $(filter-out \
-	$(SRC)/net/net.c $(SRC)/util/log.c $(SRC)/util/paths.c, \
+	$(SRC)/net/net.c $(SRC)/util/log.c $(SRC)/util/paths.c $(SRC)/util/heap.c, \
 	$(wildcard $(SRC)/*.c $(SRC)/*/*.c))
 
 LINK_SOURCES := $(filter-out $(SRC)/main.c, $(SWEEP_SOURCES))

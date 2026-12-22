@@ -28,6 +28,7 @@
 #include "cache/session_store.h"
 #include "util/clock.h"
 #include "util/log.h"
+#include "util/memreport.h"
 #include "util/paths.h"
 #include "util/userdata.h"
 #include "util/rng.h"

@@ -279,6 +279,7 @@ void
 cobalt_session_describe_failure(cobalt_job_result *r, wf_status status, cobalt_job_kind kind)
 {
    if (status == WF_ERR_ALLOC) {
+      cobalt_mem_alloc_failed("request (Wolfram)", 0);
       cobalt_session_set_message(r, "Out of memory.");
       return;
    }
