@@ -42,6 +42,8 @@ Account, then Sign in. There are two ways:
 - **App password.** Fill in the server (`https://bsky.social` unless your account lives elsewhere), your handle and an [app password](https://bsky.app/settings/app-passwords), then choose Sign in. Not your account password.
 - **OAuth, through a node.** Put the URL of a Wolfram OAuth node in the server field, your handle in the next, leave the app password empty. Cobalt shows a link and a code; open the link on a phone or computer, sign in there, and Cobalt carries on by itself.
 
+Each Wii U user signs in separately, and has their own settings, drafts and queued posts. The first user to start a version with this takes over the sign-in and settings an earlier version saved. If Cobalt cannot tell which user is playing, the Home menu says so and nothing personal is saved.
+
 The first time Cobalt runs without a seed file it asks you to scribble on the GamePad before anything else; see the README.
 
 ## Timeline
@@ -174,4 +176,4 @@ Cobalt does not update itself, and there is no Updates screen. New versions come
 
 ## Diagnostics
 
-Paths, network state, the trust store, the Wolfram SDK, the session, and how many avatars and thumbnails have loaded, one per row. Anything that would stop Cobalt working is shown in red. It is the first place to look when something does not work.
+Paths, which of Cobalt's per-user folders is in use, network state, the trust store, the Wolfram SDK, the session, and how many avatars and thumbnails have loaded, one per row. Anything that would stop Cobalt working is shown in red. It is the first place to look when something does not work.

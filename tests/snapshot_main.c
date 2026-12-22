@@ -17,6 +17,7 @@
 #include "ui/render.h"
 #include "ui/postcard.h"
 #include "fixtures.h"
+#include "util/userdata.h"
 #include <SDL_ttf.h>
 
 #include <SDL.h>
@@ -25,6 +26,14 @@
 #include <string.h>
 
 static int failures, checks;
+
+/* Settings belong to the console user; the harness runs as one. */
+static const char *
+settings_file(void)
+{
+   static char path[256];
+   return cobalt_user_path(path, sizeof(path), "settings.dat") ? path : "";
+}
 #define CHECK(c) do { checks++; if (!(c)) { failures++; \
    printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 #define CHECK_STR(actual, expected) do { checks++; \
@@ -592,6 +601,7 @@ main(int argc, char **argv)
    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
    CHECK(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
    if (TTF_Init() != 0) { printf("TTF_Init failed\n"); return 1; }
+   CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
    (void) cobalt_session_init();
    check_video_durations();
    cobalt_external_card_set_fetcher(fake_external_fetch);
@@ -1717,7 +1727,7 @@ main(int argc, char **argv)
       /* All three values are on disk together, not one setting per file. */
       {
          cobalt_settings saved;
-         CHECK(cobalt_settings_load("settings.dat", &saved));
+         CHECK(cobalt_settings_load(settings_file(), &saved));
          CHECK(saved.theme == COBALT_THEME_DARK);
          CHECK(saved.text_scale == COBALT_TEXT_SCALE_LARGE);
          CHECK(!saved.high_contrast);
@@ -1740,7 +1750,7 @@ main(int argc, char **argv)
       shoot("settings-high-contrast");
       {
          cobalt_settings saved;
-         CHECK(cobalt_settings_load("settings.dat", &saved));
+         CHECK(cobalt_settings_load(settings_file(), &saved));
          CHECK(saved.theme == COBALT_THEME_DARK);
          CHECK(saved.text_scale == COBALT_TEXT_SCALE_SMALL);
          CHECK(saved.high_contrast);
@@ -1766,7 +1776,7 @@ main(int argc, char **argv)
       shoot("settings-reset");
       {
          cobalt_settings saved;
-         CHECK(cobalt_settings_load("settings.dat", &saved));
+         CHECK(cobalt_settings_load(settings_file(), &saved));
          CHECK(saved.theme == COBALT_THEME_LIGHT);
          CHECK(saved.text_scale == COBALT_TEXT_SCALE_NORMAL);
          CHECK(!saved.high_contrast);
@@ -1798,7 +1808,7 @@ main(int argc, char **argv)
 
       {
          cobalt_settings saved;
-         CHECK(cobalt_settings_load("settings.dat", &saved));
+         CHECK(cobalt_settings_load(settings_file(), &saved));
          CHECK(saved.theme == COBALT_THEME_LIGHT);
          CHECK(saved.text_scale == COBALT_TEXT_SCALE_NORMAL);
          CHECK(!saved.high_contrast);
@@ -1810,7 +1820,7 @@ main(int argc, char **argv)
 
       /* The toggles save to the working directory under the host stub; do not
        * leave that file behind for the next snapshot run. */
-      remove("settings.dat");
+      remove(settings_file());
    }
 
    /* Credits prints the full repository addresses rather than hiding them

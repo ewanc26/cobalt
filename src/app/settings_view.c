@@ -33,7 +33,7 @@ save(cobalt_app *app, const char *saved)
 {
    char path[256];
 
-   if (!cobalt_data_path(path, sizeof(path), "settings.dat") ||
+   if (!cobalt_user_path(path, sizeof(path), "settings.dat") ||
        !cobalt_settings_save(path, &app->settings)) {
       snprintf(app->notice, sizeof(app->notice),
                "Setting changed, but could not be saved to the SD card.");

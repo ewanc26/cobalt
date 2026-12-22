@@ -29,6 +29,7 @@
 #include "util/clock.h"
 #include "util/log.h"
 #include "util/paths.h"
+#include "util/userdata.h"
 #include "util/rng.h"
 
 #ifdef COBALT_HAS_WOLFRAM
