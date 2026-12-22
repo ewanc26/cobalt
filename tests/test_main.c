@@ -46,6 +46,8 @@
 #include "util/rng.h"
 #include "util/clock.h"
 #include "util/userdata.h"
+#include "util/heap.h"
+#include "util/memreport.h"
 
 #ifdef COBALT_HAS_WOLFRAM
 #include <wolfram/bookmark_typed.h>
@@ -70,6 +72,7 @@
 void cobalt_test_set_root(const char *path);
 void cobalt_test_log_capture_start(void);
 const char *cobalt_test_log_capture_stop(void);
+void cobalt_test_set_heap(const cobalt_heap_numbers *numbers);
 
 /* Console user IDs the per-user tests run as. Chosen to be easy to spot in
  * anything that should not contain them. */
@@ -4533,6 +4536,93 @@ test_live_updates_setting(void)
    CHECK(loaded.live_updates);
 }
 
+/* --- memory report ------------------------------------------------------- */
+
+static void
+test_memreport(void)
+{
+   begin("memory report");
+   const size_t mib = 1024u * 1024u;
+
+   cobalt_mem_sample s;
+   char line[160];
+   cobalt_test_set_heap(NULL);
+   CHECK(!cobalt_mem_sample_now(&s));
+   cobalt_mem_format(NULL, line, sizeof(line));
+   CHECK_STR(line, "unavailable");
+
+   cobalt_heap_numbers n;
+   memset(&n, 0, sizeof(n));
+   n.capacity = 512u * mib;
+   n.claimed = 64u * mib;
+   n.in_use = 48u * mib + mib / 2;
+   n.free_in_claimed = 15u * mib + mib / 2;
+   n.top_chunk = 4u * mib;
+   cobalt_test_set_heap(&n);
+   CHECK(cobalt_mem_sample_now(&s));
+   CHECK(s.used == n.in_use);
+   CHECK(s.free == n.capacity - n.in_use);
+   /* The free run at the end plus what malloc has not claimed, less slack. */
+   CHECK(s.block == n.capacity - n.claimed + n.top_chunk - 8u * 1024u);
+   cobalt_mem_format(&s, line, sizeof(line));
+   CHECK_STR(line, "used 48.5, free 463.5, block >= 451.9, peak 48.5 MiB");
+
+   /* The peak stays when use falls. */
+   n.in_use = 8u * mib;
+   cobalt_test_set_heap(&n);
+   CHECK(cobalt_mem_sample_now(&s));
+   CHECK(s.peak_used == 48u * mib + mib / 2);
+
+   /* With no arena size, only what malloc holds can be spoken for. */
+   n.capacity = 0;
+   n.top_chunk = 0;
+   cobalt_test_set_heap(&n);
+   CHECK(cobalt_mem_sample_now(&s));
+   CHECK(s.capacity == 0);
+   CHECK(s.free == n.free_in_claimed);
+   CHECK(s.block == 0);
+   cobalt_mem_format(&s, line, sizeof(line));
+   CHECK(strstr(line, "(claimed only)") != NULL);
+
+   /* A nonsense size is treated as unknown rather than wrapping round. */
+   n.capacity = mib;
+   cobalt_test_set_heap(&n);
+   CHECK(cobalt_mem_sample_now(&s));
+   CHECK(s.capacity == 0);
+
+   /* The cache holds for a second, then looks again. */
+   const cobalt_mem_sample *c = cobalt_mem_sample_cached(5000u);
+   CHECK(c != NULL);
+   n.in_use = 9u * mib;
+   cobalt_test_set_heap(&n);
+   c = cobalt_mem_sample_cached(5999u);
+   CHECK(c && c->used == 8u * mib);
+   c = cobalt_mem_sample_cached(6000u);
+   CHECK(c && c->used == 9u * mib);
+
+   /* Failures carry their context and stop flooding the log. */
+   const unsigned before = cobalt_mem_failures(NULL, NULL);
+   cobalt_test_log_capture_start();
+   cobalt_mem_alloc_failed("test buffer", 4096);
+   const char *log = cobalt_test_log_capture_stop();
+   CHECK(strstr(log, "allocation failed: test buffer, 4096 bytes") != NULL);
+   CHECK(strstr(log, "heap (after a failed allocation)") != NULL);
+   const char *what = NULL;
+   size_t bytes = 0;
+   CHECK(cobalt_mem_failures(&what, &bytes) == before + 1);
+   CHECK_STR(what, "test buffer");
+   CHECK(bytes == 4096);
+   for (int i = 0; i < 16; i++) {
+      cobalt_mem_alloc_failed("test buffer", 1);
+   }
+   cobalt_test_log_capture_start();
+   cobalt_mem_alloc_failed("test buffer", 2);
+   log = cobalt_test_log_capture_stop();
+   CHECK(log[0] == '\0');
+
+   cobalt_test_set_heap(NULL);
+}
+
 /* --- per-user storage ---------------------------------------------------- */
 
 static const char *s_refuse_name = NULL;
@@ -4910,6 +5000,7 @@ main(int argc, char **argv)
    test_session_store_rejects_damage(root);
    test_session_store_needs_entropy();
    test_userdata(root);
+   test_memreport();
    test_keyboard_typing();
    test_keyboard_multiline();
    test_keyboard_bounds();

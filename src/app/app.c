@@ -94,6 +94,7 @@ cobalt_app_create(void)
    cobalt_app *app = (cobalt_app *) calloc(1, sizeof(cobalt_app));
    if (!app) {
       COBALT_LOGE("out of memory allocating app state");
+      cobalt_mem_alloc_failed("app state", sizeof(cobalt_app));
       return NULL;
    }
 

@@ -1,6 +1,7 @@
 #include "ui/render.h"
 #include "input/input.h"
 #include "util/log.h"
+#include "util/memreport.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -247,6 +248,7 @@ build_gradient(SDL_Renderer *renderer)
                                         SDL_TEXTUREACCESS_STATIC, 1, GRADIENT_STEPS);
    if (!tex) {
       COBALT_LOGE("gradient texture creation failed: %s", SDL_GetError());
+      cobalt_mem_alloc_failed("gradient texture", GRADIENT_STEPS * 4u);
       return NULL;
    }
 
@@ -288,11 +290,15 @@ build_corner(SDL_Renderer *renderer, int radius)
                                         SDL_TEXTUREACCESS_STATIC, radius, radius);
    if (!tex) {
       COBALT_LOGE("corner texture creation failed: %s", SDL_GetError());
+      cobalt_mem_alloc_failed("corner texture",
+                              (size_t) radius * (size_t) radius * 4u);
       return NULL;
    }
 
    uint32_t *pixels = (uint32_t *) malloc((size_t) radius * (size_t) radius * sizeof(uint32_t));
    if (!pixels) {
+      cobalt_mem_alloc_failed("corner pixels",
+                              (size_t) radius * (size_t) radius * 4u);
       SDL_DestroyTexture(tex);
       return NULL;
    }
@@ -334,11 +340,13 @@ build_shape_mask(SDL_Renderer *renderer, int w, int h, int radius)
                                         SDL_TEXTUREACCESS_STATIC, w, h);
    if (!tex) {
       COBALT_LOGE("shape texture creation failed: %s", SDL_GetError());
+      cobalt_mem_alloc_failed("shape texture", (size_t) w * (size_t) h * 4u);
       return NULL;
    }
 
    uint32_t *pixels = (uint32_t *) malloc((size_t) w * (size_t) h * sizeof(uint32_t));
    if (!pixels) {
+      cobalt_mem_alloc_failed("shape pixels", (size_t) w * (size_t) h * 4u);
       SDL_DestroyTexture(tex);
       return NULL;
    }
@@ -377,6 +385,7 @@ cobalt_render_create(cobalt_surface_id surface, const char *font_path, bool prev
    cobalt_render *r = (cobalt_render *) calloc(1, sizeof(cobalt_render));
    if (!r) {
       COBALT_LOGE("out of memory allocating render context");
+      cobalt_mem_alloc_failed("render context", sizeof(cobalt_render));
       return NULL;
    }
 
@@ -671,10 +680,12 @@ build_band(cobalt_render *r, int h)
    SDL_Texture *tex = SDL_CreateTexture(r->renderer, SDL_PIXELFORMAT_ARGB8888,
                                         SDL_TEXTUREACCESS_STATIC, 1, h);
    if (!tex) {
+      cobalt_mem_alloc_failed("band texture", (size_t) h * 4u);
       return NULL;
    }
    uint32_t *px = SDL_malloc(sizeof(uint32_t) * (size_t) h);
    if (!px) {
+      cobalt_mem_alloc_failed("band pixels", (size_t) h * 4u);
       SDL_DestroyTexture(tex);
       return NULL;
    }
@@ -1591,6 +1602,8 @@ cobalt_render_upload(cobalt_render *r, SDL_Surface *surface)
    SDL_Texture *texture = SDL_CreateTextureFromSurface(r->renderer, surface);
    if (!texture) {
       COBALT_LOGW("texture upload failed: %s", SDL_GetError());
+      cobalt_mem_alloc_failed("image texture",
+                              (size_t) surface->w * (size_t) surface->h * 4u);
       return NULL;
    }
    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
@@ -1697,6 +1710,9 @@ open_font_cached(const char *path, int pt)
          long len = ftell(f);
          fseek(f, 0, SEEK_SET);
          unsigned char *data = len > 0 ? (unsigned char *) malloc((size_t) len) : NULL;
+         if (len > 0 && !data) {
+            cobalt_mem_alloc_failed("font file", (size_t) len);
+         }
          if (data && fread(data, 1, (size_t) len, f) == (size_t) len) {
             blob->data = data;
             blob->size = (size_t) len;
@@ -1879,6 +1895,9 @@ render_text_surface_impl(cobalt_render *r, cobalt_font_id id, const char *utf8, 
    SDL_Surface *out = NULL;
    if (w > 0 && h > 0) {
       out = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+      if (!out) {
+         cobalt_mem_alloc_failed("text surface", (size_t) w * (size_t) h * 4u);
+      }
    }
    if (out) {
       SDL_FillRect(out, NULL, 0);
@@ -2007,6 +2026,10 @@ render_uncached(cobalt_render *r, cobalt_font_id font_id, const char *utf8, SDL_
    }
 
    SDL_Texture *tex = SDL_CreateTextureFromSurface(r->renderer, surface);
+   if (!tex) {
+      cobalt_mem_alloc_failed("text texture",
+                              (size_t) surface->w * (size_t) surface->h * 4u);
+   }
    if (out_w) *out_w = surface->w;
    if (out_h) *out_h = surface->h;
    SDL_FreeSurface(surface);

@@ -1,5 +1,6 @@
 #include "audio/sound.h"
 #include "util/log.h"
+#include "util/memreport.h"
 
 #include <SDL.h>
 #include <math.h>
@@ -49,6 +50,8 @@ build(cobalt_sfx id, const float (*notes)[4], int count)
    float *buf = (float *) calloc((size_t) cap, sizeof(float));
    int16_t *pcm = (int16_t *) malloc((size_t) cap * sizeof(int16_t));
    if (!buf || !pcm) {
+      cobalt_mem_alloc_failed("sound effect",
+                              (size_t) cap * (sizeof(float) + sizeof(int16_t)));
       free(buf);
       free(pcm);
       return;

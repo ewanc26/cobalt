@@ -1,5 +1,6 @@
 #include "net/http.h"
 #include "util/log.h"
+#include "util/memreport.h"
 #include "util/rng.h"
 
 #include <SDL.h>
@@ -362,6 +363,8 @@ copy_body(const unsigned char *data, size_t size)
    if (copy) {
       memcpy(copy, data, size);
       copy[size] = '\0';
+   } else {
+      cobalt_mem_alloc_failed("http body", size + 1);
    }
    return copy;
 }

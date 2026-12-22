@@ -176,4 +176,6 @@ Cobalt does not update itself, and there is no Updates screen. New versions come
 
 ## Diagnostics
 
-Paths, which of Cobalt's per-user folders is in use, network state, the trust store, the Wolfram SDK, the session, and how many avatars and thumbnails have loaded, one per row. Anything that would stop Cobalt working is shown in red. It is the first place to look when something does not work.
+Paths, which of Cobalt's per-user folders is in use, network state, the trust store, the Wolfram SDK, the session, how many avatars and thumbnails have loaded, and memory use, one per row. Anything that would stop Cobalt working is shown in red. It is the first place to look when something does not work.
+
+The Heap row is in MiB: memory in use, memory free, the size of a single allocation that is certain to fit, and the most seen in use. It updates once a second. If an allocation has failed, another row says how many times and what for; a picture or piece of text SDL could not create is counted too, whatever the reason, and the log gives SDL's error. The same figures go to `cobalt.log` at start-up, once a minute, at shutdown and after a failure.

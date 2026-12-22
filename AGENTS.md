@@ -428,6 +428,21 @@ Timestamps go through Wolfram's `wolfram/time.h`, which does the civil-date conv
 
 Do not oversell it in the README or anywhere else. The key lives beside the file it protects, because the Wii U gives homebrew no keystore and no per-title secret to bind to. It defends against incidental exposure — a log, a screenshot, a stray copy of `session.dat` — and against nothing at all once someone has the whole card. If a future decision depends on this being real at-rest encryption, that decision is wrong.
 
+### Memory is measured through newlib, not the system heap
+
+WUT takes what is allocatable in MEM2 as one block at start-up (`wut_sbrk`) and newlib's `malloc` works inside it. Three consequences:
+
+- The MEM2 base heap's free size says nothing about what Cobalt can still allocate. Do not report it.
+- `mallinfo()` is newlib's and works here. WUT's `wutmalloc` variant has a stub that returns zeros; if the linker ever pulls that in, check the map.
+- The arena's size is not published. `src/util/heap.c` asks for it with `MEMGetSizeForMBlockExpHeap(__malloc_sbrk_base)`, after `MEMFindContainHeap` says that address is in an expanded heap, and reports unknown if not or if the answer exceeds MEM2.
+- A sample can be taken after the app has left the foreground (shutdown, a worker's failed allocation). Do not add MEM1 or foreground-bucket reads to it: they are only there in the foreground.
+
+`src/util/heap.c` is the only Wii U code; `src/util/memreport.c` is host-tested. Sampling walks malloc's free lists under its lock, so never do it per frame: it runs at start-up, shutdown, once a minute, once a second while Diagnostics is open (`cobalt_mem_sample_cached`) and after a failure. "block" is a lower bound from the run at the end of the arena; newlib does not give the largest freed hole.
+
+Where an allocation can fail, call `cobalt_mem_alloc_failed("purpose", bytes)` with a string literal. It allocates nothing and is safe from any thread. SDL surface and texture failures are counted whatever their cause, so read the SDL error in the log line before calling one a memory ceiling.
+
+**Verification:** host tests and a Wii U link only. Whether that gives the arena's size has not been checked on a console or in Cemu.
+
 ### Personal files are per Wii U user
 
 `src/util/userdata.c` owns the choice of directory. Anything personal is reached through `cobalt_user_path()`: `session.dat`, `device.key`, `settings.dat`, `queue.dat`, `drafts.dat` and `postlang.txt`. A new file that holds something of one person's uses it too, and joins `PERSONAL_FILES` if an earlier build could have written it. `cobalt_data_path()` is for what belongs to the installation: `entropy.bin`, `cobalt.log` and the images folder. Never copy the entropy seed per user: two generators seeded alike produce the same output.
