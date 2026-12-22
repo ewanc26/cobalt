@@ -9,25 +9,25 @@
 #include <string.h>
 #include <time.h>
 
-/* The offline queue's file in the app's data directory. */
+/* The offline queue's file in the current user's directory. */
 static bool
 queue_file(char *out, size_t size)
 {
-   return cobalt_data_path(out, size, "queue.dat");
+   return cobalt_user_path(out, size, "queue.dat");
 }
 
 /* Composer drafts have their own file, separate from the send queue. */
 static bool
 drafts_file(char *out, size_t size)
 {
-   return cobalt_data_path(out, size, "drafts.dat");
+   return cobalt_user_path(out, size, "drafts.dat");
 }
 
-/* The preferences file in the app's data directory. */
+/* The preferences file in the current user's directory. */
 static bool
 settings_file(char *out, size_t size)
 {
-   return cobalt_data_path(out, size, "settings.dat");
+   return cobalt_user_path(out, size, "settings.dat");
 }
 
 /* Restore the theme before the first frame, so a dark-theme console never
@@ -132,6 +132,17 @@ cobalt_app_create(void)
    cobalt_draft_view_open(&app->draft_view);
    app->draft_origin = -1;
    load_drafts(app);
+
+   /* Said up front: otherwise a sign-in or a setting that is gone on the next
+    * start looks like a fault in it. */
+   if (cobalt_userdata_status() == COBALT_USERDATA_NO_USER) {
+      cobalt_app_set_notice(app, "Console user not identified, so sign-in, "
+                                 "settings and drafts will not be saved.", true);
+   } else if (cobalt_userdata_status() == COBALT_USERDATA_NO_STORAGE) {
+      cobalt_app_set_notice(app, "No folder on the SD card for this user, so "
+                                 "sign-in, settings and drafts will not be "
+                                 "saved.", true);
+   }
 
    curl_version_info_data *curl_info = curl_version_info(CURLVERSION_NOW);
    snprintf(app->curl_version, sizeof(app->curl_version), "curl %s / %s",

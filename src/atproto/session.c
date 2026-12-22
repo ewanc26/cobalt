@@ -208,7 +208,7 @@ load_post_lang(void)
 {
    char path[COBALT_PATH_MAX];
    g_session.post_lang = 0;
-   if (!cobalt_data_path(path, sizeof(path), POST_LANG_FILE)) {
+   if (!cobalt_user_path(path, sizeof(path), POST_LANG_FILE)) {
       return;
    }
    FILE *f = fopen(path, "rb");
@@ -237,7 +237,7 @@ static void
 save_post_lang(void)
 {
    char path[COBALT_PATH_MAX];
-   if (!cobalt_data_path(path, sizeof(path), POST_LANG_FILE)) {
+   if (!cobalt_user_path(path, sizeof(path), POST_LANG_FILE)) {
       return;
    }
    FILE *f = fopen(path, "wb");

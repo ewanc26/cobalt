@@ -45,6 +45,7 @@
 #include "util/entropy.h"
 #include "util/rng.h"
 #include "util/clock.h"
+#include "util/userdata.h"
 
 #ifdef COBALT_HAS_WOLFRAM
 #include <wolfram/bookmark_typed.h>
@@ -67,6 +68,14 @@
 #include <sys/stat.h>
 
 void cobalt_test_set_root(const char *path);
+void cobalt_test_log_capture_start(void);
+const char *cobalt_test_log_capture_stop(void);
+
+/* Console user IDs the per-user tests run as. Chosen to be easy to spot in
+ * anything that should not contain them. */
+#define TEST_USER  0x80000001u
+#define TEST_USER_A 0x8000abcdu
+#define TEST_USER_B 0x8000beefu
 void cobalt_test_log_verbose(int on);
 
 static int s_checks = 0;
@@ -284,7 +293,7 @@ test_session_store_roundtrip(const char *root)
    begin("credential store round trip");
 
    char session_path[512];
-   snprintf(session_path, sizeof(session_path), "%s/session.dat", root);
+   snprintf(session_path, sizeof(session_path), "%s/users/0/session.dat", root);
 
    cobalt_stored_session written;
    fill_session(&written);
@@ -353,8 +362,8 @@ test_session_store_clear(const char *root)
 
    char session_path[512];
    char key_path[512];
-   snprintf(session_path, sizeof(session_path), "%s/session.dat", root);
-   snprintf(key_path, sizeof(key_path), "%s/device.key", root);
+   snprintf(session_path, sizeof(session_path), "%s/users/0/session.dat", root);
+   snprintf(key_path, sizeof(key_path), "%s/users/0/device.key", root);
 
    cobalt_stored_session written;
    fill_session(&written);
@@ -379,8 +388,8 @@ test_session_store_rejects_damage(const char *root)
 
    char session_path[512];
    char key_path[512];
-   snprintf(session_path, sizeof(session_path), "%s/session.dat", root);
-   snprintf(key_path, sizeof(key_path), "%s/device.key", root);
+   snprintf(session_path, sizeof(session_path), "%s/users/0/session.dat", root);
+   snprintf(key_path, sizeof(key_path), "%s/users/0/device.key", root);
 
    cobalt_stored_session written;
    fill_session(&written);
@@ -4524,6 +4533,352 @@ test_live_updates_setting(void)
    CHECK(loaded.live_updates);
 }
 
+/* --- per-user storage ---------------------------------------------------- */
+
+static const char *s_refuse_name = NULL;
+
+static int
+refusing_rename(const char *from, const char *to)
+{
+   const size_t n = strlen(from);
+   const size_t m = strlen(s_refuse_name);
+   if (n >= m && strcmp(from + n - m, s_refuse_name) == 0) {
+      return -1;
+   }
+   return rename(from, to);
+}
+
+/* An empty data directory of its own for one scenario. */
+static void
+fresh_userdata_root(const char *root, const char *name, char *out, size_t cap)
+{
+   char cmd[1024];
+   snprintf(out, cap, "%s/userdata-%s", root, name);
+   snprintf(cmd, sizeof(cmd), "rm -rf '%s'", out);
+   CHECK(system(cmd) == 0);
+   cobalt_test_set_root(out);
+}
+
+static void
+put_file(const char *dir, const char *rel, const char *text)
+{
+   char path[512];
+   snprintf(path, sizeof(path), "%s/%s", dir, rel);
+   FILE *f = fopen(path, "wb");
+   CHECK(f != NULL);
+   if (f) {
+      fputs(text, f);
+      fclose(f);
+   }
+}
+
+static bool
+have_file(const char *dir, const char *rel)
+{
+   char path[512];
+   snprintf(path, sizeof(path), "%s/%s", dir, rel);
+   return file_size(path) >= 0;
+}
+
+/* A sign-in as an older build left it: session.dat and device.key directly in
+ * the data directory. */
+static void
+make_older_signin(const char *dir, const char *handle)
+{
+   cobalt_stored_session s;
+   fill_session(&s);
+   snprintf(s.handle, sizeof(s.handle), "%s", handle);
+   CHECK(cobalt_userdata_init(TEST_USER) == COBALT_USERDATA_READY);
+   CHECK(cobalt_session_store_save(&s));
+
+   const char *const names[] = { "device.key", "session.dat" };
+   for (int i = 0; i < 2; i++) {
+      char from[512];
+      char to[512];
+      snprintf(from, sizeof(from), "%s/users/0/%s", dir, names[i]);
+      snprintf(to, sizeof(to), "%s/%s", dir, names[i]);
+      CHECK(rename(from, to) == 0);
+   }
+   char cmd[1024];
+   snprintf(cmd, sizeof(cmd), "rm -rf '%s/users'", dir);
+   CHECK(system(cmd) == 0);
+}
+
+static bool
+signed_in_as(const char *handle)
+{
+   cobalt_stored_session s;
+   return cobalt_session_store_load(&s) && strcmp(s.handle, handle) == 0;
+}
+
+static void
+test_userdata_users_are_separate(const char *root)
+{
+   begin("per-user storage: two users do not share");
+   char dir[512];
+   fresh_userdata_root(root, "separate", dir, sizeof(dir));
+
+   cobalt_stored_session s;
+   fill_session(&s);
+
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_profile() == 0);
+   snprintf(s.handle, sizeof(s.handle), "alice.test");
+   CHECK(cobalt_session_store_save(&s));
+
+   CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_profile() == 1);
+   CHECK(!cobalt_session_store_exists());
+   snprintf(s.handle, sizeof(s.handle), "bob.test");
+   CHECK(cobalt_session_store_save(&s));
+   CHECK(have_file(dir, "users/0/device.key"));
+   CHECK(have_file(dir, "users/1/device.key"));
+   CHECK(!have_file(dir, "session.dat"));
+
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_profile() == 0);
+   CHECK(signed_in_as("alice.test"));
+
+   /* One signing out leaves the other signed in. */
+   CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+   CHECK(cobalt_session_store_clear());
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(signed_in_as("alice.test"));
+}
+
+static void
+test_userdata_adopts_once(const char *root)
+{
+   begin("per-user storage: the first user adopts the older files");
+   char dir[512];
+   fresh_userdata_root(root, "adopt", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "settings.dat", "settings");
+   put_file(dir, "queue.dat", "queue");
+   put_file(dir, "drafts.dat", "drafts");
+   put_file(dir, "postlang.txt", "cy\n");
+   put_file(dir, "entropy.bin", "seed");
+
+   cobalt_test_log_capture_start();
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(signed_in_as("older.test"));
+   const char *log = cobalt_test_log_capture_stop();
+   /* The ID is in neither form in anything logged. */
+   CHECK(strstr(log, "moved session.dat into profile 0") != NULL);
+   CHECK(strstr(log, "8000abcd") == NULL);
+   CHECK(strstr(log, "8000ABCD") == NULL);
+   CHECK(strstr(log, "2147527629") == NULL);
+   CHECK(!cobalt_userdata_adoption_pending());
+
+   CHECK(have_file(dir, "users/0/settings.dat"));
+   CHECK(have_file(dir, "users/0/queue.dat"));
+   CHECK(have_file(dir, "users/0/drafts.dat"));
+   CHECK(have_file(dir, "users/0/postlang.txt"));
+   CHECK(!have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "device.key"));
+   CHECK(!have_file(dir, "settings.dat"));
+   CHECK(!have_file(dir, "queue.dat"));
+   /* The seed belongs to the installation and stays where it is. */
+   CHECK(have_file(dir, "entropy.bin"));
+
+   /* Once done it stays done, whoever turns up and whatever appears later. */
+   put_file(dir, "settings.dat", "downgrade leftover");
+   CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(!have_file(dir, "users/1/settings.dat"));
+   CHECK(have_file(dir, "settings.dat"));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "settings.dat"));
+   CHECK(signed_in_as("older.test"));
+}
+
+static void
+test_userdata_fresh_install_claims(const char *root)
+{
+   begin("per-user storage: files that appear after the first run stay put");
+   char dir[512];
+   fresh_userdata_root(root, "fresh", dir, sizeof(dir));
+
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   put_file(dir, "settings.dat", "appeared later");
+   CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+   CHECK(!have_file(dir, "users/1/settings.dat"));
+   CHECK(have_file(dir, "settings.dat"));
+}
+
+static void
+test_userdata_interrupted_adoption(const char *root)
+{
+   begin("per-user storage: an interrupted adoption resumes for its owner only");
+   char dir[512];
+   fresh_userdata_root(root, "interrupted", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+
+   /* The key will not move: the session must stay with it. */
+   s_refuse_name = "device.key";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_adoption_pending());
+   CHECK(have_file(dir, "device.key"));
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "users/0/session.dat"));
+   CHECK(!cobalt_session_store_exists());
+
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_userdata_adoption_pending());
+   CHECK(!cobalt_session_store_exists());
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(have_file(dir, "device.key"));
+   /* B signing out must not touch what is waiting for A. */
+   CHECK(cobalt_session_store_clear());
+   CHECK(have_file(dir, "session.dat"));
+
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_userdata_adoption_pending());
+   CHECK(signed_in_as("older.test"));
+
+   /* Power lost between the two moves: the key is in, the session is not. */
+   fresh_userdata_root(root, "halfway", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   s_refuse_name = "session.dat";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "users/0/device.key"));
+   CHECK(have_file(dir, "session.dat"));
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(signed_in_as("older.test"));
+}
+
+static void
+test_userdata_signout_while_pending(const char *root)
+{
+   begin("per-user storage: signing out wipes the copy still waiting to move");
+   char dir[512];
+   fresh_userdata_root(root, "signout", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+
+   s_refuse_name = "device.key";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_stored_session s;
+   fill_session(&s);
+   CHECK(cobalt_session_store_save(&s));
+   CHECK(cobalt_session_store_clear());
+   CHECK(!have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "device.key"));
+
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+
+   /* The same, with a restart between signing in again and signing out. */
+   fresh_userdata_root(root, "signout-later", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_session_store_save(&s));
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_adoption_pending());
+   CHECK(cobalt_session_store_clear());
+   CHECK(!have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "device.key"));
+
+   /* The claim cannot be written: sign-out still wipes the older sign-in. */
+   fresh_userdata_root(root, "noclaim", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   char path[1024];
+   snprintf(path, sizeof(path), "%s/users", dir);
+   CHECK(mkdir(path, 0777) == 0);
+   snprintf(path, sizeof(path), "%s/users/legacy-claim.tmp", dir);
+   CHECK(mkdir(path, 0777) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_adoption_pending());
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(cobalt_session_store_save(&s));
+   CHECK(cobalt_session_store_clear());
+   CHECK(!have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "device.key"));
+}
+
+static void
+test_userdata_unknown_user(const char *root)
+{
+   begin("per-user storage: an unidentified user reads and writes nothing");
+   char dir[512];
+   fresh_userdata_root(root, "unknown", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+
+   CHECK(cobalt_userdata_init(0) == COBALT_USERDATA_NO_USER);
+   CHECK(cobalt_userdata_profile() == -1);
+   char path[512];
+   CHECK(!cobalt_user_path(path, sizeof(path), "settings.dat"));
+   /* Asked every frame by Diagnostics, so it must not log. */
+   cobalt_test_log_capture_start();
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_test_log_capture_stop()[0] == '\0');
+   cobalt_stored_session s;
+   CHECK(!cobalt_session_store_load(&s));
+   fill_session(&s);
+   CHECK(!cobalt_session_store_save(&s));
+   (void) cobalt_session_store_clear();
+
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(have_file(dir, "device.key"));
+   CHECK(!have_file(dir, "users/legacy-claim"));
+}
+
+static void
+test_userdata_does_not_take_another_directory(const char *root)
+{
+   begin("per-user storage: a directory that may be someone's is left alone");
+   char dir[512];
+   fresh_userdata_root(root, "occupied", dir, sizeof(dir));
+   char path[1024];
+   snprintf(path, sizeof(path), "%s/users", dir);
+   CHECK(mkdir(path, 0777) == 0);
+   /* A damaged owner file, files with no owner, and an empty leftover. */
+   for (int i = 0; i < 3; i++) {
+      snprintf(path, sizeof(path), "%s/users/%d", dir, i);
+      CHECK(mkdir(path, 0777) == 0);
+   }
+   put_file(dir, "users/0/owner", "cobalt-owner 1 nonsense\n");
+   put_file(dir, "users/1/session.dat", "somebody's");
+
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_profile() == 2);
+   CHECK(!cobalt_session_store_exists());
+
+   /* A damaged claim means nobody adopts. */
+   fresh_userdata_root(root, "badclaim", dir, sizeof(dir));
+   snprintf(path, sizeof(path), "%s/users", dir);
+   CHECK(mkdir(path, 0777) == 0);
+   put_file(dir, "users/legacy-claim", "garbage");
+   put_file(dir, "settings.dat", "older");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "settings.dat"));
+   CHECK(!have_file(dir, "users/0/settings.dat"));
+}
+
+static void
+test_userdata(const char *root)
+{
+   test_userdata_users_are_separate(root);
+   test_userdata_adopts_once(root);
+   test_userdata_fresh_install_claims(root);
+   test_userdata_interrupted_adoption(root);
+   test_userdata_signout_while_pending(root);
+   test_userdata_unknown_user(root);
+   test_userdata_does_not_take_another_directory(root);
+
+   /* Back to the directory and user the other tests use. */
+   cobalt_test_set_root(root);
+   CHECK(cobalt_userdata_init(TEST_USER) == COBALT_USERDATA_READY);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -4536,10 +4891,15 @@ main(int argc, char **argv)
 
    /* Start from a clean slate so a previous run cannot mask a failure. */
    char path[512];
-   snprintf(path, sizeof(path), "%s/session.dat", root);
-   remove(path);
-   snprintf(path, sizeof(path), "%s/device.key", root);
-   remove(path);
+   const char *const stale[] = { "session.dat", "device.key",
+                                 "users/0/session.dat", "users/0/device.key" };
+   for (size_t i = 0; i < sizeof(stale) / sizeof(stale[0]); i++) {
+      snprintf(path, sizeof(path), "%s/%s", root, stale[i]);
+      remove(path);
+   }
+   /* The stores are per console user; the tests run as this one. */
+   CHECK(cobalt_userdata_init(TEST_USER) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_profile() == 0);
 
    printf("cobalt host tests\n");
 
@@ -4549,6 +4909,7 @@ main(int argc, char **argv)
    test_session_store_clear(root);
    test_session_store_rejects_damage(root);
    test_session_store_needs_entropy();
+   test_userdata(root);
    test_keyboard_typing();
    test_keyboard_multiline();
    test_keyboard_bounds();

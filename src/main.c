@@ -35,8 +35,10 @@
 #include "ui/theme.h"
 #include "ui/videoduration.h"
 #include "util/buildinfo.h"
+#include "util/console_user.h"
 #include "util/log.h"
 #include "util/paths.h"
+#include "util/userdata.h"
 
 #include <SDL.h>
 #include <SDL_ttf.h>
@@ -183,6 +185,11 @@ startup(cobalt_context *ctx)
       /* Not fatal: the app still boots and the diagnostics screen will say so,
        * which is more useful on hardware than a silent failure to start. */
    }
+
+   /* Before anything reads a personal file: the sign-in, the settings, drafts
+    * and the queue all belong to whoever is using the console. Not fatal; with
+    * no user nothing personal is loaded or saved. */
+   cobalt_userdata_init(cobalt_console_user_id());
 
    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) < 0) {
       COBALT_LOGE("SDL_Init failed: %s", SDL_GetError());

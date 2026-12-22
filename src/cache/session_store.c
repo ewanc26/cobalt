@@ -2,6 +2,7 @@
 #include "util/log.h"
 #include "util/paths.h"
 #include "util/rng.h"
+#include "util/userdata.h"
 
 #include <mbedtls/aes.h>
 
@@ -91,8 +92,8 @@ checksum(const unsigned char *data, size_t len)
 static bool
 data_file(char *out, size_t out_size, const char *name)
 {
-   if (!cobalt_data_path(out, out_size, name)) {
-      COBALT_LOGW("session store: no writable data root for %s", name);
+   if (!cobalt_user_path(out, out_size, name)) {
+      COBALT_LOGW("session store: no per-user storage for %s", name);
       return false;
    }
    return true;
@@ -462,8 +463,10 @@ done:
 bool
 cobalt_session_store_exists(void)
 {
+   /* Quiet on purpose: Diagnostics asks every frame, and with no per-user
+    * storage the answer is simply no. */
    char path[COBALT_PATH_MAX];
-   if (!data_file(path, sizeof(path), SESSION_FILE)) {
+   if (!cobalt_user_path(path, sizeof(path), SESSION_FILE)) {
       return false;
    }
 
@@ -529,6 +532,15 @@ cobalt_session_store_clear(void)
    /* Order matters only for the log message; both are gone either way. */
    bool ok = shred(session_path);
    ok = shred(key_path) && ok;
+
+   /* An older build's copy that is still waiting to be adopted would be moved
+    * in on a later boot and sign this user back in. */
+   if (cobalt_userdata_adoption_pending() &&
+       cobalt_data_path(session_path, sizeof(session_path), SESSION_FILE) &&
+       cobalt_data_path(key_path, sizeof(key_path), DEVICE_KEY_FILE)) {
+      ok = shred(session_path) && ok;
+      ok = shred(key_path) && ok;
+   }
 
    COBALT_LOGI("session store: cleared (%s)", ok ? "ok" : "with errors");
    return ok;
