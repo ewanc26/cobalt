@@ -44,6 +44,14 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
    ROW("Content", !cobalt_content_root(), "%s",
        cobalt_content_root() ? cobalt_content_root() : "NOT FOUND");
    ROW("Data", !cobalt_data_root(), "%s", cobalt_data_root() ? cobalt_data_root() : "NOT FOUND");
+   /* Cobalt's own directory number, never the console's user ID. */
+   if (cobalt_userdata_status() == COBALT_USERDATA_READY) {
+      ROW("Profile", false, "users/%d", cobalt_userdata_profile());
+   } else {
+      ROW("Profile", true, "%s - nothing personal is saved",
+          cobalt_userdata_status() == COBALT_USERDATA_NO_STORAGE
+             ? "no storage" : "user not identified");
+   }
    ROW("Network", net != COBALT_NET_UP, "%s (%s)", cobalt_net_status_string(net),
        cobalt_net_local_address());
    ROW("Trust store", !ca, "%s", ca ? ca : "MISSING - run `make cacert`");

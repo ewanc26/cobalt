@@ -124,6 +124,7 @@ UNIT_SOURCES := \
 	$(SRC)/ui/imageview.c \
 	$(SRC)/util/rng.c \
 	$(SRC)/util/clock.c \
+	$(SRC)/util/userdata.c \
 	$(SRC)/atproto/feed.c \
 	$(SRC)/atproto/live.c \
 	$(SRC)/atproto/live_stream.c \

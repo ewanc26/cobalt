@@ -16,6 +16,9 @@
 #include "atproto/feeds.h"
 #include "input/input.h"
 #include "../../wolfram/test/mock_pds.h"
+#include "util/userdata.h"
+
+void cobalt_test_set_root(const char *path);
 #include <wolfram/actor_prefs_typed.h>
 #include <wolfram/feed_typed.h>
 #include <wolfram/labeler_typed.h>
@@ -1715,7 +1718,10 @@ test_feeds(void)
 int
 main(int argc, char **argv)
 {
-   (void) argc; (void) argv;
+   /* A scratch data directory and a made-up console user, so the per-user
+    * paths run here as they do on a console. */
+   cobalt_test_set_root(argc > 1 ? argv[1] : "build/e2e-data");
+   CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
    test_muted_words();
    test_labels();
    /* Init reports a blocker on the host (no CA file, no console entropy, no

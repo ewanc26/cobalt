@@ -118,6 +118,7 @@ main(int argc, char **argv)
       fprintf(stderr, "SDL init failed: %s\n", SDL_GetError());
       return 1;
    }
+   (void) cobalt_userdata_init(0x80000001u);
    (void) cobalt_session_init();
    g_tv = cobalt_render_create(COBALT_SURFACE_TV, font, false);
    g_drc = cobalt_render_create(COBALT_SURFACE_DRC, font, false);

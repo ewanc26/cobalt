@@ -207,16 +207,31 @@ Cobalt signs in with a Bluesky app password, through
 as described under [Requirements](#requirements). Either way, the session it
 gets back is stored the same way.
 
-Persistent state is kept under:
+Each Wii U user on a console has their own sign-in, settings, drafts, send
+queue and post language. Persistent state is kept under
+`sd:/wiiu/apps/cobalt/`:
 
 | File | Contents |
 |---|---|
-| `sd:/wiiu/apps/cobalt/session.dat` | Encrypted PDS session |
-| `sd:/wiiu/apps/cobalt/device.key` | Per-installation encryption key |
-| `sd:/wiiu/apps/cobalt/entropy.bin` | Per-installation entropy seed |
-| `sd:/wiiu/apps/cobalt/cobalt.log` | Debug log |
+| `users/<n>/session.dat` | That user's encrypted PDS session |
+| `users/<n>/device.key` | That user's encryption key |
+| `users/<n>/settings.dat`, `drafts.dat`, `queue.dat`, `postlang.txt` | That user's settings, drafts, queued posts and post language |
+| `entropy.bin` | Per-installation entropy seed, shared by all users |
+| `cobalt.log` | Debug log, rewritten on each start |
 
-Signing out overwrites the session and key before removing them.
+`<n>` is a number Cobalt picks; it is not the console's user ID. The first user
+to start a version with per-user storage takes over the files an earlier version
+kept directly in `sd:/wiiu/apps/cobalt/`, so whoever was signed in stays signed
+in as long as they are the one who starts it first. If Cobalt cannot tell which
+user is playing, it says so and neither loads nor saves any of the per-user
+files.
+
+This keeps users out of each other's way inside Cobalt. It is not protection
+against someone who reads the SD card, and the console's user IDs are only
+unique on one console, so do not treat a card moved between consoles as keeping
+people apart.
+
+Signing out overwrites your session and key before removing them.
 
 The session encryption is deliberately limited by the Wii U's security model:
 the homebrew environment provides no application-accessible keystore, so the

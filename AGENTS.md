@@ -424,9 +424,22 @@ Timestamps go through Wolfram's `wolfram/time.h`, which does the civil-date conv
 
 ### Credentials are stored encrypted, and that is worth less than it sounds
 
-`src/cache/session_store.c` persists the session as AES-256-CTR under a 32-byte `device.key` generated per installation, satisfying §7's "encrypted or at minimum not in plaintext". Sign-out overwrites both files before unlinking so the tokens are not left in free clusters on the card.
+`src/cache/session_store.c` persists the session as AES-256-CTR under a 32-byte `device.key` generated per console user (see "Personal files are per Wii U user" below), satisfying §7's "encrypted or at minimum not in plaintext". Sign-out overwrites both files before unlinking so the tokens are not left in free clusters on the card.
 
 Do not oversell it in the README or anywhere else. The key lives beside the file it protects, because the Wii U gives homebrew no keystore and no per-title secret to bind to. It defends against incidental exposure — a log, a screenshot, a stray copy of `session.dat` — and against nothing at all once someone has the whole card. If a future decision depends on this being real at-rest encryption, that decision is wrong.
+
+### Personal files are per Wii U user
+
+`src/util/userdata.c` owns the choice of directory. Anything personal is reached through `cobalt_user_path()`: `session.dat`, `device.key`, `settings.dat`, `queue.dat`, `drafts.dat` and `postlang.txt`. A new file that holds something of one person's uses it too, and joins `PERSONAL_FILES` if an earlier build could have written it. `cobalt_data_path()` is for what belongs to the installation: `entropy.bin`, `cobalt.log` and the images folder. Never copy the entropy seed per user: two generators seeded alike produce the same output.
+
+- The identity is `nn::act::GetPersistentId()`, read once at startup by `cpp/console_user.cpp` (the public header is C++ only). Not the slot number, which is reused.
+- Directories are `users/<n>/` with Cobalt's own number. The ID is written only into `users/<n>/owner` and the two legacy claim files. Do not put it in a path, a log line or a screen; that is why the number exists.
+- No user means no directory: `cobalt_user_path()` fails and nothing personal is read, written or adopted. Do not add a shared fallback directory.
+- A directory with a damaged owner file, or files and no owner, is never taken.
+- Older files are adopted once, by the first identified user (`users/legacy-claim`, then `users/legacy-done`). Only that user resumes an interrupted adoption. `device.key` moves before `session.dat`, and the session stays behind if the key does: Cobalt clears a session it cannot decrypt. While adoption is pending, sign-out wipes the older copy too; it stays pending while any older `session.dat` or `device.key` is left, or the claim could not be written.
+- `cobalt_userdata_init()` runs before `cobalt_session_init()` and `cobalt_app_create()`, and before any other thread. Host harnesses call it with a made-up ID.
+
+**Verification:** host only (unit tests in `tests/test_main.c`, `test_userdata`). `nn::act`, directory creation and rename on the SD card have not run on a console.
 
 ### Text entry is Cobalt's own keyboard, not swkbd
 

@@ -211,6 +211,7 @@ main(int argc, char **argv)
    }
    if (TTF_Init() != 0) { printf("TTF_Init failed\n"); return 1; }
    cobalt_test_set_root(dir);
+   (void) cobalt_userdata_init(0x80000001u);
    (void) cobalt_session_init();
 
    g_tv = cobalt_render_create(COBALT_SURFACE_TV, font, false);

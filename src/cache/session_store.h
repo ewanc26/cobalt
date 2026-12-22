@@ -10,7 +10,8 @@
  * What the encryption is, and is not
  * ----------------------------------
  * The payload is AES-256-CTR under a 32-byte key held in `device.key`, which is
- * generated once per installation and lives in the same directory. That is
+ * generated once per console user and lives in the same directory (see
+ * util/userdata.h). That is
  * deliberate and it is worth being blunt about what it buys:
  *
  *   - It does defend against the credential leaking incidentally: a log dump, a
@@ -56,7 +57,7 @@ typedef struct {
 } cobalt_stored_session;
 
 /*
- * Write the credentials to the data root. Writes to a temporary file and
+ * Write the credentials to the current user's directory. Writes to a temporary file and
  * renames, so a power loss mid-write leaves the previous session intact rather
  * than a half-written one.
  */
