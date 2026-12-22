@@ -8,6 +8,7 @@
  * the rest on a build machine.
  */
 
+#include "util/heap.h"
 #include "util/log.h"
 #include "util/paths.h"
 
@@ -157,4 +158,27 @@ cobalt_log_write(cobalt_log_level level, const char *file, int line,
    vfprintf(stderr, fmt, ap);
    va_end(ap);
    fputc('\n', stderr);
+}
+
+/* The console's memory numbers: whatever a test sets, otherwise none. */
+static cobalt_heap_numbers s_heap;
+static bool s_have_heap = false;
+
+void
+cobalt_test_set_heap(const cobalt_heap_numbers *numbers)
+{
+   s_have_heap = numbers != NULL;
+   if (numbers) {
+      s_heap = *numbers;
+   }
+}
+
+bool
+cobalt_heap_read(cobalt_heap_numbers *out)
+{
+   if (!s_have_heap || !out) {
+      return false;
+   }
+   *out = s_heap;
+   return true;
 }

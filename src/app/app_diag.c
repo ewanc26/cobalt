@@ -27,14 +27,16 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
       char value[160];
       bool bad;
    };
-   struct diag_row rows[20];
+   struct diag_row rows[24];
    int count = 0;
 #define ROW(lbl, isbad, ...)                                                      \
    do {                                                                         \
-      rows[count].label = (lbl);                                                \
-      snprintf(rows[count].value, sizeof rows[count].value, __VA_ARGS__);       \
-      rows[count].bad = (isbad);                                                \
-      count++;                                                                  \
+      if (count < (int) (sizeof rows / sizeof rows[0])) {                       \
+         rows[count].label = (lbl);                                             \
+         snprintf(rows[count].value, sizeof rows[count].value, __VA_ARGS__);    \
+         rows[count].bad = (isbad);                                             \
+         count++;                                                               \
+      }                                                                         \
    } while (0)
 
    ROW("Cobalt", false, "%s", cobalt_build_describe());
@@ -106,6 +108,19 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
          break;
    }
    ROW("Font", !cobalt_render_has_font(r), "%s", cobalt_render_has_font(r) ? "loaded" : "MISSING");
+
+   /* Sampled once a second, not per frame: see util/memreport.h. */
+   char heap[160];
+   cobalt_mem_format(cobalt_mem_sample_cached(SDL_GetTicks()), heap, sizeof(heap));
+   ROW("Heap", false, "%s", heap);
+
+   const char *failed_what = NULL;
+   size_t failed_bytes = 0;
+   const unsigned failures = cobalt_mem_failures(&failed_what, &failed_bytes);
+   if (failures > 0) {
+      ROW("Failed allocs", true, "%u, last: %s (%lu bytes)", failures,
+          failed_what, (unsigned long) failed_bytes);
+   }
 #undef ROW
 
    /* The GamePad panel is 480px tall and this list is long, so it drops to the

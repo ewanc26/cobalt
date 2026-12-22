@@ -42,6 +42,7 @@
 #include "ui/popup.h"
 #include "ui/imageview.h"
 #include "util/log.h"
+#include "util/memreport.h"
 #include "util/paths.h"
 #include "util/userdata.h"
 

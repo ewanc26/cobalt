@@ -37,6 +37,7 @@
 #include "util/buildinfo.h"
 #include "util/console_user.h"
 #include "util/log.h"
+#include "util/memreport.h"
 #include "util/paths.h"
 #include "util/userdata.h"
 
@@ -51,6 +52,9 @@
 /* Frame budget. The Wii U presents at 60Hz; this only bounds the loop when
  * vsync is not gating it (for example while backgrounded). */
 #define FRAME_DELAY_MS 16
+
+/* How often the memory figures go to the log. */
+#define HEAP_LOG_MS 60000u
 
 typedef struct {
    cobalt_render *tv;
@@ -364,6 +368,8 @@ main(int argc, char **argv)
    }
 
    COBALT_LOGI("cobalt running");
+   cobalt_mem_log("start-up");
+   uint32_t heap_t0 = SDL_GetTicks();
 
    /* Per-phase frame cost, logged every FRAME_STATS_EVERY frames so a hardware
     * run can say where the time goes (update, TV draw, GamePad draw+swap). */
@@ -435,8 +441,14 @@ main(int argc, char **argv)
          acc_update = acc_tv = acc_drc = max_frame = frames = 0;
          stats_t0 = t_end;
       }
+      if (t_end - heap_t0 >= HEAP_LOG_MS) {
+         cobalt_mem_log("running");
+         heap_t0 = t_end;
+      }
    }
 
+   /* Before anything is torn down, so it shows what the run had built up. */
+   cobalt_mem_log("shutdown");
    shutdown_all(&ctx);
    return EXIT_SUCCESS;
 }
