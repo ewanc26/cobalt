@@ -547,24 +547,51 @@ test_session_store_oauth(const char *root)
    CHECK(cobalt_session_store_load(&read));
    CHECK_STR(read.refresh_jwt, "REFRESH-ONE");
 
-   /* Stopped between removing session.dat and renaming: the new token is the
-    * one that still works, and it is not lost. */
+   /* A card that will not rename is written to directly instead. */
    fill_oauth_session(&written, "REFRESH-TWO");
    cobalt_session_store_set_rename_for_test(rename_fails);
    CHECK(cobalt_session_store_save(&written));
-   CHECK(file_size(path) < 0);
-   CHECK(file_size(tmp) > 0);
-   CHECK(cobalt_session_store_exists());
-   /* That file is the only copy, so another save leaves it alone. */
-   cobalt_stored_session third;
-   fill_oauth_session(&third, "REFRESH-THREE");
-   CHECK(!cobalt_session_store_save(&third));
+   CHECK(file_size(path) > 0);
+   CHECK(file_size(tmp) < 0);
+   fill_oauth_session(&written, "REFRESH-THREE");
+   CHECK(cobalt_session_store_save(&written));
    CHECK(cobalt_session_store_load(&read));
-   CHECK_STR(read.refresh_jwt, "REFRESH-TWO");
+   CHECK_STR(read.refresh_jwt, "REFRESH-THREE");
+
+   /* session.dat that can be neither replaced nor written: the temporary file
+    * holds the session, is what loads, and is not written over. */
+   char inside[600];
+   snprintf(inside, sizeof(inside), "%s/held", path);
+   CHECK(remove(path) == 0);
+   CHECK(mkdir(path, 0700) == 0);
+   FILE *held = fopen(inside, "wb");
+   CHECK(held != NULL);
+   if (held) fclose(held);
+   fill_oauth_session(&written, "REFRESH-FOUR");
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(file_size(tmp) > 0);
+   fill_oauth_session(&written, "REFRESH-FIVE");
+   CHECK(!cobalt_session_store_save(&written));
+   CHECK(cobalt_session_store_load(&read));
+   CHECK_STR(read.refresh_jwt, "REFRESH-FOUR");
+   CHECK(remove(inside) == 0);
+   CHECK(rmdir(path) == 0);
    cobalt_session_store_set_rename_for_test(NULL);
    CHECK(cobalt_session_store_load(&read));
    CHECK(file_size(path) > 0);
    CHECK(file_size(tmp) < 0);
+
+   /* Stopped before the swap, with the older session still in place: the
+    * temporary file is the newer one. */
+   char older[600];
+   snprintf(older, sizeof(older), "%s.older", path);
+   CHECK(rename(path, older) == 0);
+   fill_oauth_session(&written, "REFRESH-TWO");
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(rename(path, tmp) == 0);
+   CHECK(rename(older, path) == 0);
+   CHECK(cobalt_session_store_load(&read));
+   CHECK_STR(read.refresh_jwt, "REFRESH-TWO");
 
    /* A half-written temporary file is not a session. */
    FILE *f = fopen(tmp, "wb");

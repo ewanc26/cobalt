@@ -33,6 +33,7 @@ void cobalt_test_set_root(const char *path);
 #include <netinet/in.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <SDL.h>
 #include <stdio.h>
@@ -1759,10 +1760,15 @@ mock_poll(void *pending, cobalt_oauth_callback *cb)
    return mock.poll_status;
 }
 
+static SDL_atomic_t mock_longest;
+
 static cobalt_oauth_status
 mock_typed(void *pending, const char *text, cobalt_oauth_callback *cb)
 {
    (void) pending;
+   if ((int) strlen(text) > SDL_AtomicGet(&mock_longest)) {
+      SDL_AtomicSet(&mock_longest, (int) strlen(text));
+   }
    if (strcmp(text, "offline") == 0) {
       return COBALT_OAUTH_TRANSPORT;
    }
@@ -2000,6 +2006,10 @@ test_console_oauth(const char *svc)
    memset(longest, 'c', sizeof longest - 1);
    longest[sizeof longest - 1] = '\0';
    CHECK(cobalt_session_submit_code(longest));
+   for (int i = 0; i < 1000 && SDL_AtomicGet(&mock_longest) < (int) strlen(longest); i++) {
+      SDL_Delay(5);
+   }
+   CHECK(SDL_AtomicGet(&mock_longest) == (int) strlen(longest));
    CHECK(cobalt_session_submit_code("right"));
    CHECK(wait_job(&r) && r.ok);
    mock.poll_status = COBALT_OAUTH_PENDING;
@@ -2029,6 +2039,21 @@ test_console_oauth(const char *svc)
    CHECK(wait_job(&r) && r.ok);
    CHECK(SDL_AtomicGet(&mock.revokes) == 1);
    CHECK(stored_is(COBALT_SESSION_LEGACY, "d.e.f"));
+
+   /* An app-password sign-in that cannot be saved still ends the OAuth one, so
+    * it does not come back at the next start. */
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && r.ok);
+   char blocked[512];
+   CHECK(cobalt_user_path(blocked, sizeof blocked, "session.dat.tmp"));
+   CHECK(mkdir(blocked, 0700) == 0);
+   SDL_AtomicSet(&mock.revokes, 0);
+   CHECK(cobalt_session_begin_login(svc, "ewancroft.test", "app-pass"));
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(strstr(r.message, "could not be saved") != NULL);
+   CHECK(SDL_AtomicGet(&mock.revokes) == 1);
+   (void) rmdir(blocked);
+   CHECK(!cobalt_session_store_exists());
 
    SDL_AtomicSet(&mock.approve, 0);
    cobalt_oauth_set_ops(NULL);

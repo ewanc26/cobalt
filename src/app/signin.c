@@ -183,6 +183,9 @@ cobalt_signin_update(cobalt_signin *s, const cobalt_input *in)
    if (cobalt_session_busy()) {
       if (cobalt_session_signing_in_with_oauth()) {
          update_waiting(s, in);
+      } else if (s->typing_code) {
+         /* Approval arrived while the code was being typed. */
+         close_code_keyboard(s);
       }
       return COBALT_SIGNIN_STAY;
    }
@@ -612,7 +615,7 @@ cobalt_signin_draw(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface
       return;
    }
 
-   if (s->typing_code) {
+   if (s->typing_code && cobalt_session_code_entry()) {
       draw_editing(s, r, surface);
    } else if (cobalt_session_busy() && cobalt_session_signing_in_with_oauth()) {
       draw_waiting(s, r, surface);
