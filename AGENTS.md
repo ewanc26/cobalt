@@ -106,7 +106,7 @@ Keep `atproto/` platform-agnostic where realistically possible — it's the part
   - Given the Wii U isn't as memory-constrained as jsmn's typical microcontroller use case, cJSON's ergonomics are probably worth the extra allocation for a first pass — but if profiling later shows JSON parsing is a real memory/perf cost during feed scrolling, jsmn is the natural fallback. Don't commit to one without at least trying a representative XRPC response (e.g. `getTimeline`) through both.
   - Keep payload parsing defensive either way — a PDS or AppView response should never be able to crash the client.
 - **XRPC basics to implement early:**
-  - `com.atproto.server.createSession` / session refresh via app password (see §7 on auth — full OAuth is likely impractical on this hardware).
+  - `com.atproto.server.createSession` / session refresh via app password (see §7 on auth, including the state of console OAuth).
   - `app.bsky.feed.getTimeline`, `app.bsky.feed.getPostThread` for reading.
   - `com.atproto.repo.createRecord` for posting (`app.bsky.feed.post`).
   - `app.bsky.notification.listNotifications`.
