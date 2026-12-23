@@ -21,9 +21,10 @@ The two flows have different dependencies, so they are two rows.
 |---|---|---|---|---|
 | App password | implemented | implemented | implemented | Cobalt: `src/app/signin.c`, the login job in `src/atproto/session_auth.c`; host and mock-PDS tests. Platinum: `bridge/src/auth/app-password.ts` and `macos9/apppw.c`. |
 | OAuth | implemented | implemented | implemented | Cobalt: `run_oauth()` in `src/atproto/session_auth.c` through a Wolfram OAuth node (`docs/oauth-node.md` in Wolfram). An empty password in the form selects it. The pairing exchange (begin, a terminal error, completion into a session) has an e2e test against a mock node (`tests/e2e_main.c`); that test found wolfram#124, which had stopped the last step since 0.5.0. Not verified on a console by me. Platinum's bridge pairs differently (its own Node protocol). |
+| OAuth on the console itself | issue (#335): screens, storage and scope list only; no protocol behind them, not offered | issue (indigo#166) | n/a | Cobalt: `src/atproto/oauth_ops.h` is the integration point; host tests against a mock. Not run on a console. |
 | Pairing client shared in Wolfram | implemented | implemented | n/a | Cobalt calls `wf_oauth_pair_run` (wolfram#101); covered by an e2e test against a mock node. |
 
-OAuth on a console is not the AT Protocol browser flow running on the console. The node holds the OAuth session and the DPoP key; the console holds a bearer token for the node and never sees the account password, MFA or a refresh token. The token is not logged.
+The "OAuth" row is not the AT Protocol browser flow running on the console. The node holds the OAuth session and the DPoP key; the console holds a bearer token for the node and never sees the account password, MFA or a refresh token. The token is not logged.
 
 ## Features
 
