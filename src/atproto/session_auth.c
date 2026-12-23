@@ -12,9 +12,14 @@ cobalt_session_teardown_agent(void)
    SDL_LockMutex(g_session.lock);
    cobalt_live_follows_clear(&g_session.live_follows);
    SDL_UnlockMutex(g_session.lock);
+   const bool attached = g_session.oauth_session;
    g_session.oauth_session = false;
    if (g_session.wf) {
       wf_agent_free(g_session.wf);
+      const cobalt_oauth_ops *ops = cobalt_oauth_get_ops();
+      if (attached && ops && ops->detach) {
+         ops->detach(ops->ctx);
+      }
       g_session.wf = NULL;
       g_session.prefs_loaded = false;
       /* The label context is the account's: its adult setting, labelers and

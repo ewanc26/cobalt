@@ -102,6 +102,11 @@ typedef struct {
                                  cobalt_oauth_persist_fn persist, void *userdata);
    /* Revoke at the authorisation server. */
    cobalt_oauth_status (*revoke)(void *ctx, const cobalt_stored_session *session);
+   /* The agent an attach() succeeded on has been freed: release what that
+    * attach made for it, which the agent used until now. May be NULL. Called
+    * on the thread that made the agent's requests or, at exit, after it has
+    * stopped. */
+   void (*detach)(void *ctx);
 } cobalt_oauth_ops;
 
 /* NULL removes it. The table is not copied, and must outlive its use. Call
