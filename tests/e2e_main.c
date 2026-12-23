@@ -1984,6 +1984,26 @@ test_console_oauth(const char *svc)
    CHECK(wait_job(&r) && !r.ok);
    CHECK(strstr(r.message, "expired") != NULL);
 
+   /* A lost relay reply asks for the typed code and keeps waiting. */
+   mock.poll_status = COBALT_OAUTH_REPLY_LOST;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   for (int i = 0; i < 1000 && !cobalt_session_code_note()[0]; i++) SDL_Delay(5);
+   CHECK(strstr(cobalt_session_code_note(), "reply was lost") != NULL);
+   /* The relay is not asked again, so what is said about a typed code stays. */
+   const int polled = SDL_AtomicGet(&mock.polls);
+   CHECK(cobalt_session_submit_code("wrong"));
+   SDL_Delay(3500);
+   CHECK(strstr(cobalt_session_code_note(), "not accepted") != NULL);
+   CHECK(SDL_AtomicGet(&mock.polls) == polled);
+   /* The longest string the relay draft can ask someone to type. */
+   char longest[COBALT_OAUTH_TYPED_MAX];
+   memset(longest, 'c', sizeof longest - 1);
+   longest[sizeof longest - 1] = '\0';
+   CHECK(cobalt_session_submit_code(longest));
+   CHECK(cobalt_session_submit_code("right"));
+   CHECK(wait_job(&r) && r.ok);
+   mock.poll_status = COBALT_OAUTH_PENDING;
+
    /* Approved but unusable for now: kept, and said so. */
    SDL_AtomicSet(&mock.approve, 1);
    mock.attach_status = COBALT_OAUTH_TRANSPORT;

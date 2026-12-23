@@ -607,6 +607,7 @@ shot_begin(void *ctx, const char *handle, const char *scope,
             "https://bsky.social/oauth/authorize?client_id=https%%3A%%2F%%2Fcroft.click"
             "%%2Foauth%%2Fcobalt%%2Fclient-metadata.json&request_uri=urn%%3Aietf%%3A"
             "params%%3Aoauth%%3Arequest_uri%%3Areq-0123456789abcdef0123456789abcdef");
+   snprintf(prompt->code, sizeof prompt->code, "D21F-0EDF");
    *pending = prompt;
    return COBALT_OAUTH_OK;
 }
@@ -618,6 +619,13 @@ shot_poll(void *pending, cobalt_oauth_callback *callback)
    return COBALT_OAUTH_PENDING;
 }
 
+static cobalt_oauth_status
+shot_typed(void *pending, const char *text, cobalt_oauth_callback *callback)
+{
+   (void) pending; (void) text; (void) callback;
+   return COBALT_OAUTH_BAD_INPUT;
+}
+
 static void
 shot_end(void *pending)
 {
@@ -625,7 +633,7 @@ shot_end(void *pending)
 }
 
 static const cobalt_oauth_ops SHOT_OPS = {
-   NULL, shot_begin, shot_poll, NULL, NULL, shot_end, NULL, NULL,
+   NULL, shot_begin, shot_poll, shot_typed, NULL, shot_end, NULL, NULL,
 };
 
 static void
@@ -641,6 +649,10 @@ shoot_oauth_signin(void)
    settle(3);
    CHECK(g_app->signin.qr_size > 0);
    shoot("signin-oauth-waiting");
+   /* The fullest the screen gets: long URL, match code and a note. */
+   CHECK(cobalt_session_submit_code("nope"));
+   WAIT_UNTIL(cobalt_session_code_note()[0] != '\0', 5000);
+   shoot("signin-oauth-note");
    frame(COBALT_BTN_ALT_X);
    settle(2);
    CHECK(g_app->signin.typing_code);

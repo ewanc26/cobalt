@@ -44,6 +44,8 @@ extern "C" {
 #define COBALT_HANDLE_MAX    128
 #define COBALT_DID_MAX       128
 #define COBALT_SERVICE_MAX   192
+/* An OAuth issuer: 255 characters, as the drafted relay allows. */
+#define COBALT_ISSUER_MAX    256
 /* A P-256 private key in whatever text form the OAuth core exports it. */
 #define COBALT_DPOP_KEY_MAX 1024
 
@@ -68,7 +70,7 @@ typedef struct {
    /* OAuth only: the authorisation server, needed to refresh and to revoke,
     * and the private key the refresh token is bound to. access_jwt is not
     * kept for OAuth; a resume refreshes. */
-   char issuer[COBALT_SERVICE_MAX];
+   char issuer[COBALT_ISSUER_MAX];
    char dpop_key[COBALT_DPOP_KEY_MAX];
 } cobalt_stored_session;
 

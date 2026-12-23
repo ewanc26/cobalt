@@ -201,7 +201,7 @@ typedef struct {
      * say about it. All under `lock`. */
     cobalt_job_kind oauth_job; /* which OAuth sign-in is in flight, or NONE */
     bool auth_cancel;
-    char auth_typed[COBALT_OAUTH_AUTH_CODE_MAX];
+    char auth_typed[COBALT_OAUTH_TYPED_MAX];
     char code_note[128];
     /* The live session is console OAuth: the ops persist it, not publish. */
     bool oauth_session;
