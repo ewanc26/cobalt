@@ -420,10 +420,53 @@ done:
    return ok;
 }
 
+/* For when rename() will not do it: the same bytes, written straight over. */
+static bool
+copy_session_file(const char *from, const char *to)
+{
+   unsigned char bytes[HEADER_SIZE + PAYLOAD_MAX];
+   FILE *in = fopen(from, "rb");
+   if (!in) {
+      return false;
+   }
+   const size_t n = fread(bytes, 1, sizeof(bytes), in);
+   fclose(in);
+   FILE *out = fopen(to, "wb");
+   if (!out) {
+      return false;
+   }
+   bool ok = fwrite(bytes, 1, n, out) == n;
+   if (fclose(out) != 0) {
+      ok = false;
+   }
+   return ok;
+}
+
+/*
+ * Move a complete temporary file into session.dat: by rename, or failing that
+ * by copying, so a card that will not rename still takes later saves. The
+ * temporary file goes only once session.dat holds what it did.
+ */
+static bool
+swap_in(const char *tmp, const char *path)
+{
+   remove(path);
+   if (rename_fn(tmp, path) == 0) {
+      return true;
+   }
+   COBALT_LOGW("session store: could not rename %s, copying instead", tmp);
+   if (!copy_session_file(tmp, path)) {
+      return false;
+   }
+   remove(tmp);
+   return true;
+}
+
 /*
  * A temporary file that decodes completely was written after session.dat and
  * not yet swapped in: take it. A partial one fails its checksum and is left for
- * the next save to overwrite.
+ * the next save to overwrite. False if the only good copy is still the
+ * temporary one, which must then not be written over.
  */
 static bool
 recover_interrupted_swap(void)
@@ -443,14 +486,7 @@ recover_interrupted_swap(void)
    cobalt_stored_session probe;
    const bool complete = read_session_file(tmp, &probe);
    wipe(&probe, sizeof(probe));
-   if (complete) {
-      remove(path);
-      if (rename_fn(tmp, path) != 0) {
-         COBALT_LOGW("session store: could not finish an interrupted save");
-         return false;
-      }
-   }
-   return true;
+   return !complete || swap_in(tmp, path);
 }
 
 /* --- public API --- */
@@ -531,14 +567,11 @@ cobalt_session_store_save(const cobalt_stored_session *session)
    }
 
    /* rename() will not clobber an existing file on every libc, and does not on
-    * the Wii U's FAT devoptab, so clear the way first. */
-   remove(path);
-   if (rename_fn(tmp, path) != 0) {
-      /* The session is on the card all the same: the next load takes the
-       * temporary file. Calling this a failure would have the caller discard
-       * or revoke what that load then resumes. */
-      COBALT_LOGW("session store: failed to rename %s -> %s", tmp, path);
-   }
+    * the Wii U's FAT devoptab, so swap_in() clears the way first. If it cannot
+    * finish, the session is on the card all the same and the next load takes
+    * the temporary file; calling that a failure would have the caller discard
+    * or revoke what that load then resumes. */
+   swap_in(tmp, path);
 
    COBALT_LOGI("session store: saved credentials for %s", session->handle);
 
@@ -564,11 +597,9 @@ cobalt_session_store_load(cobalt_stored_session *out)
        !data_file(tmp, sizeof(tmp), SESSION_TMP_FILE)) {
       return false;
    }
-   bool ok = read_session_file(path, out);
-   if (!ok) {
-      /* The swap could not be finished, but the copy is still readable. */
-      ok = read_session_file(tmp, out);
-   }
+   /* A complete temporary file that could not be swapped in is still the newer
+    * of the two, whatever is left in session.dat. */
+   const bool ok = read_session_file(tmp, out) || read_session_file(path, out);
    if (ok) {
       COBALT_LOGI("session store: loaded credentials for %s", out->handle);
    }

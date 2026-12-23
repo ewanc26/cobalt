@@ -96,6 +96,40 @@ revoke_session(const cobalt_stored_session *session)
    return revoked;
 }
 
+/* The stored sign-in a new one is about to replace. */
+typedef struct {
+   cobalt_stored_session session;
+   bool unreadable; /* there is one, and nothing can revoke it */
+} replaced_session;
+
+static void
+load_replaced(replaced_session *old)
+{
+   const bool existed = cobalt_session_store_exists();
+   old->unreadable = !cobalt_session_store_load(&old->session) && existed;
+}
+
+static bool
+revoke_replaced(const replaced_session *old)
+{
+   return !old->unreadable && revoke_session(&old->session);
+}
+
+/*
+ * An app-password or node sign-in that could not be saved still replaces a
+ * console OAuth one: left on the card it would come back at the next start.
+ */
+static bool
+drop_replaced_oauth(const replaced_session *old)
+{
+   if (old->session.kind != COBALT_SESSION_OAUTH) {
+      return true;
+   }
+   const bool revoked = revoke_session(&old->session);
+   cobalt_session_store_clear();
+   return revoked;
+}
+
 /* What a replaced sign-in leaves behind when the server could not be told. */
 static void
 note_unrevoked(cobalt_job_result *r)
@@ -149,20 +183,21 @@ cobalt_session_run_login(const cobalt_job_input *in, cobalt_job_result *r, cobal
 
    /* A console OAuth session being replaced is revoked, but only once its
     * replacement is safely on the card. */
-   cobalt_stored_session replaced;
-   cobalt_session_store_load(&replaced);
+   replaced_session replaced;
+   load_replaced(&replaced);
    const bool saved = cobalt_session_publish();
-   if (saved && !revoke_session(&replaced)) {
-      note_unrevoked(r);
-   }
-   memset(&replaced, 0, sizeof(replaced));
-
    if (!saved) {
       /* Signed in, but the credentials will not outlive this run. Worth saying
        * out loud rather than silently making the user retype next boot. */
       cobalt_session_set_message(r, "Signed in, but the session could not be saved to the SD "
                      "card — you will need to sign in again next time.");
+      if (!drop_replaced_oauth(&replaced)) {
+         COBALT_LOGW("session: the replaced sign-in was not revoked");
+      }
+   } else if (!revoke_replaced(&replaced)) {
+      note_unrevoked(r);
    }
+   memset(&replaced, 0, sizeof(replaced));
 
    *state = COBALT_AUTH_SIGNED_IN;
    r->ok = true;
@@ -309,13 +344,19 @@ cobalt_session_run_oauth(const cobalt_job_input *in, cobalt_job_result *r, cobal
       cobalt_session_set_message(r, "The OAuth node returned an unusable session.");
       return;
    }
-   cobalt_stored_session replaced;
-   cobalt_session_store_load(&replaced);
+   replaced_session replaced;
+   load_replaced(&replaced);
    const bool saved = cobalt_session_publish();
    *state = COBALT_AUTH_SIGNED_IN;
    r->ok = true;
    snprintf(r->message, sizeof(r->message), "Signed in as %.160s", poll.handle);
-   if (saved && !revoke_session(&replaced)) {
+   if (!saved) {
+      cobalt_session_set_message(r, "Signed in, but the session could not be saved to the SD "
+                                    "card. Sign in again next time.");
+      if (!drop_replaced_oauth(&replaced)) {
+         COBALT_LOGW("session: the replaced sign-in was not revoked");
+      }
+   } else if (!revoke_replaced(&replaced)) {
       note_unrevoked(r);
    }
    memset(&replaced, 0, sizeof(replaced));
@@ -507,10 +548,16 @@ cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r
       cobalt_session_set_message(r, "Sign-in was cancelled.");
       return;
    }
+   if (st != COBALT_OAUTH_OK) {
+      memset(&session, 0, sizeof(session));
+      describe_oauth_failure(r, st);
+      return;
+   }
+
    /* Saved before it is used: its refresh token works once. The one it
     * replaces is revoked only after that. */
-   cobalt_stored_session replaced;
-   cobalt_session_store_load(&replaced);
+   replaced_session replaced;
+   load_replaced(&replaced);
    session.kind = COBALT_SESSION_OAUTH;
    if (!cobalt_session_store_save(&session)) {
       ops->revoke(ops->ctx, &session);
@@ -520,19 +567,23 @@ cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r
                                     "not kept.");
       return;
    }
-   const bool revoked = revoke_session(&replaced);
+   const bool revoked = revoke_replaced(&replaced);
    memset(&replaced, 0, sizeof(replaced));
 
    st = attach_oauth(ops, &session);
    memset(&session, 0, sizeof(session));
    if (st == COBALT_OAUTH_REJECTED) {
       cobalt_session_store_clear();
-      describe_oauth_failure(r, st);
+      cobalt_session_set_message(r, "The server refused the sign-in.%s",
+                                 revoked ? "" : " The old one was not revoked: check your "
+                                                "account's connected apps.");
       return;
    }
    if (st != COBALT_OAUTH_OK) {
-      cobalt_session_set_message(r, "Approved and saved, but the server could not be used yet. "
-                                    "Cobalt tries again the next time it starts.");
+      cobalt_session_set_message(r, "Approved and saved; Cobalt tries the server again next "
+                                    "start.%s",
+                                 revoked ? "" : " The old sign-in was not revoked: check "
+                                                "connected apps.");
       return;
    }
    if (!revoked) {

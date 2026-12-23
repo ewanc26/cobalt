@@ -77,8 +77,9 @@ typedef struct {
 /*
  * Write the credentials to the current user's directory: a temporary file, then
  * a swap. The Wii U's rename() will not replace a file, so the swap is remove
- * then rename and is not atomic on its own; a complete temporary file left by
- * an interruption is newer than session.dat and the next load or save takes it.
+ * then rename (or, if that fails, a copy) and is not atomic on its own; a
+ * complete temporary file left by an interruption is newer than session.dat and
+ * the next load or save takes it.
  * That matters for OAuth, whose refresh tokens work once. True therefore means
  * the session is on the card, swapped in or not. A save is refused rather than
  * overwrite a temporary file that is the only copy.

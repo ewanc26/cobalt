@@ -486,7 +486,9 @@ cobalt_app_update_signin(cobalt_app *app, const cobalt_input *in)
                                             app->signin.identifier)) {
                cobalt_signin_set_status(
                   &app->signin,
-                  "Could not start browser sign-in. Enter the OAuth node URL in the first field.",
+                  cobalt_session_threaded()
+                     ? "Could not start browser sign-in. Enter the OAuth node URL in the first field."
+                     : "Browser sign-in cannot run: the network thread did not start.",
                   true);
             } else {
                cobalt_signin_set_status(&app->signin, "", false);
