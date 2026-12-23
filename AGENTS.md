@@ -114,12 +114,15 @@ Keep `atproto/` platform-agnostic where realistically possible — it's the part
 
 ## 7. Authentication
 
-Cobalt supports two sign-in flows. They are separate parity rows (`docs/PARITY.md`); keep both working and neither may regress the other.
+Cobalt supports two sign-in flows, and is gaining a third. They are separate parity rows (`docs/PARITY.md`); keep all working and none may regress another.
 
-- **App password.** `com.atproto.server.createSession` through `wf_agent_login`, identifier and app password typed on Cobalt's own keyboard (§13). The session is stored encrypted on the SD card; "sign out" wipes it.
+- **App password (legacy).** `com.atproto.server.createSession` through `wf_agent_login`, identifier and app password typed on Cobalt's own keyboard (§13). The session is stored encrypted on the SD card; "sign out" wipes it.
 - **OAuth, through a hosted Wolfram OAuth node.** An empty password selects it (`src/app/signin.c`, `cobalt_session_run_oauth()` in `src/atproto/session_auth.c`). The service field then holds the node's URL. `run_oauth()` calls Wolfram's `wf_oauth_pair_run` (`wolfram/oauth_pairing.h`), which owns the begin/poll contract, the parsing and the loop; Cobalt supplies hooks that show the pairing URL and code, stop polling when the app quits, and sleep, then turns the node's bearer into a session and wipes the poll result. The node holds the OAuth session and DPoP key; the console keeps only the node's bearer token. The contract is Wolfram's `docs/oauth-node.md`.
 
-Rules for both:
+- **OAuth on the console (cobalt#335, not yet working).** Handle only; the console makes the PKCE verifier and DPoP key, shows a QR code, takes the response from a relay or typed by hand, and keeps its own refresh token. Cobalt has the screens (`draw_waiting()` in `src/app/signin.c`), the worker flow (`src/atproto/session_auth.c`), the storage (session file version 2) and the scope list (`src/atproto/oauth_scope.c`, `docs/oauth-scopes.md`). **The integration point is `src/atproto/oauth_ops.h`**: the protocol is Wolfram's, nothing installs that table yet, and until something does the button is not shown. Only tests install it (a mock). Do not write PKCE, PAR, DPoP or token code in Cobalt to fill it.
+- A refresh token works once. It is saved through the persist callback before anything issued with it is used; `cobalt_session_publish()` must not overwrite an OAuth session. Sign-out revokes while the credentials are still on the card, then deletes them even if revoking failed.
+
+Rules for all:
 
 - Tokens, passwords, pairing URLs and pairing codes never reach the log, a screen other than the pairing screen, or a commit.
 - Do not hand-write any of the pairing protocol in Cobalt. The method names must not appear in `src/`; `tools/check-shared-logic.sh` fails if they do.

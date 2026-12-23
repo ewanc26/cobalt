@@ -99,15 +99,21 @@ It does not install or facilitate the exploit required to run Aroma.
 
 For networked AT Protocol features, you need one of two ways to sign in:
 
-- A Bluesky **app password**. Cobalt does not use your normal account
-  password.
+- A Bluesky **app password** (legacy, still supported). Cobalt does not use
+  your normal account password.
 - An OAuth sign-in through a hosted
   [Wolfram OAuth node](https://github.com/ewanc26/wolfram/blob/main/docs/oauth-node.md).
   Put the node's URL in the service field, leave the app password empty, and
   open the pairing link Cobalt shows on another device. The shared node runs at
   [https://oauth.croft.click](https://oauth.croft.click) in the croft stack
-  behind cloudflared; Platinum and Indigo use the same one. Cobalt does not do
-  OAuth on the console itself.
+  behind cloudflared; Platinum and Indigo use the same one. The node, not the
+  console, holds the OAuth session.
+
+OAuth on the console itself (scan a QR code, approve on your phone, the console
+keeps its own tokens) is being built in
+[#335](https://github.com/ewanc26/cobalt/issues/335) and **does not work yet**:
+Cobalt has the screens and the storage, but no build includes the protocol code
+behind them, so the button for it is not shown.
 
 ## Installing
 
@@ -206,6 +212,13 @@ Cobalt signs in with a Bluesky app password, through
 `com.atproto.server.createSession`, or through OAuth on a Wolfram OAuth node,
 as described under [Requirements](#requirements). Either way, the session it
 gets back is stored the same way.
+
+**Anyone who has your SD card has your session.** The session file is encrypted
+so that tokens are not sitting there as readable text, but the key is on the
+same card, and the Wii U offers homebrew nowhere safer to put it. The same will
+be true of the refresh token and DPoP private key of an OAuth sign-in on the
+console. If a card is lost, revoke the app password, or remove the connected app,
+from your account settings.
 
 Each Wii U user on a console has their own sign-in, settings, drafts, send
 queue and post language. Persistent state is kept under

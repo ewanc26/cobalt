@@ -39,8 +39,12 @@ TV display switches between TV plus GamePad and Off-TV Play, where the TV goes i
 
 Account, then Sign in. There are two ways:
 
-- **App password.** Fill in the server (`https://bsky.social` unless your account lives elsewhere), your handle and an [app password](https://bsky.app/settings/app-passwords), then choose Sign in. Not your account password.
-- **OAuth, through a node.** Put the URL of a Wolfram OAuth node in the server field, your handle in the next, leave the app password empty. Cobalt shows a link and a code; open the link on a phone or computer, sign in there, and Cobalt carries on by itself.
+- **App password** (legacy, still supported). Fill in the server (`https://bsky.social` unless your account lives elsewhere), your handle and an [app password](https://bsky.app/settings/app-passwords), then choose Sign in. Not your account password.
+- **OAuth, through a node.** Put the URL of a Wolfram OAuth node in the server field, your handle in the next, leave the app password empty. Cobalt shows a QR code, the link and a code; scan it or open the link on a phone or computer, sign in there, and Cobalt carries on by itself. The waiting screen is on both the TV and the GamePad. Press B (or tap Cancel) to stop waiting.
+
+A third way, OAuth on the console itself, is not working yet and no button for it is shown ([#335](https://github.com/ewanc26/cobalt/issues/335)).
+
+Your sign-in is kept on the SD card. Anyone with the card can use it, so if you lose the card, revoke the app password or remove the connected app in your account settings.
 
 Each Wii U user signs in separately, and has their own settings, drafts and queued posts. The first user to start a version with this takes over the sign-in and settings an earlier version saved. If Cobalt cannot tell which user is playing, the Home menu says so and nothing personal is saved.
 
