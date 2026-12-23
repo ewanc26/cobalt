@@ -452,10 +452,15 @@ draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
                                     text_w, 5, COBALT_COLOUR_TEXT) + m->gap;
       if (code[0]) {
          char shown[COBALT_OAUTH_CODE_MAX + 16];
-         snprintf(shown, sizeof(shown), "Code: %s", code);
+         snprintf(shown, sizeof(shown), direct ? "Match code: %s" : "Code: %s", code);
          cobalt_draw_text_fitted(r, COBALT_FONT_HEADING, shown, text_x, y, text_w,
                                  COBALT_COLOUR_TEXT);
          y += cobalt_font_line_height(r, COBALT_FONT_HEADING) + m->gap;
+         if (direct) {
+            y += cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION,
+                                          "Only approve if your phone shows the same code.",
+                                          text_x, y, text_w, 2, COBALT_COLOUR_TEXT) + m->gap;
+         }
       }
       cobalt_draw_text(r, COBALT_FONT_CAPTION, "Waiting for approval...", text_x, y,
                        COBALT_COLOUR_TEXT_DIM);

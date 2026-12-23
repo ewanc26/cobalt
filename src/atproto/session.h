@@ -49,6 +49,8 @@ extern "C" {
 #define COBALT_PASSWORD_MAX   128
 #define COBALT_OAUTH_URL_MAX   512
 #define COBALT_OAUTH_CODE_MAX   64
+/* What is typed by hand: up to a 512-character code, a dot and a check. */
+#define COBALT_OAUTH_TYPED_MAX 522
 #define COBALT_MESSAGE_MAX    192
 /* Bluesky's 300-grapheme limit, in bytes, plus a terminator. Kept here rather
  * than taken from app/compose.h so the protocol layer does not depend on a

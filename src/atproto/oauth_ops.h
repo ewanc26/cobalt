@@ -9,6 +9,9 @@
  * table is all Cobalt asks for; whatever implements it is installed once with
  * cobalt_oauth_set_ops().
  *
+ * The relay and the typed string it expects are drafted in ewanc26/murmur#46
+ * (docs/oauth.md); neither is deployed.
+ *
  * NOTHING INSTALLS IT YET. Until something does, the handle sign-in button is
  * not shown, and app-password and OAuth-node sign-in are unaffected. The tests
  * install a mock (tests/e2e_main.c).
@@ -27,8 +30,9 @@
 extern "C" {
 #endif
 
-#define COBALT_OAUTH_AUTH_CODE_MAX 512
-#define COBALT_OAUTH_STATE_MAX 128
+/* Each holds the longest the drafted relay allows, plus the terminator. */
+#define COBALT_OAUTH_AUTH_CODE_MAX 513
+#define COBALT_OAUTH_STATE_MAX 129
 
 typedef enum {
    COBALT_OAUTH_OK = 0,
@@ -38,6 +42,9 @@ typedef enum {
    COBALT_OAUTH_TRANSPORT, /* network trouble; the credentials may be fine */
    COBALT_OAUTH_BAD_INPUT, /* what was typed cannot be a code */
    COBALT_OAUTH_FAILED,
+   /* poll() only: the relay says the response was already collected, so the
+    * reply carrying it never arrived. It has to be typed. */
+   COBALT_OAUTH_REPLY_LOST,
 } cobalt_oauth_status;
 
 /* What the user is shown while they approve on another device. */
@@ -46,14 +53,16 @@ typedef struct {
     * only the text (wolfram/qr.h). */
    char url[COBALT_OAUTH_URL_MAX];
    char short_url[COBALT_OAUTH_URL_MAX]; /* typed by hand if scanning fails; may be "" */
-   char code[COBALT_OAUTH_CODE_MAX];     /* goes with short_url; may be "" */
+   /* The match code the approval page must also show, so that nobody approves
+    * a sign-in that is not in front of them; may be "". */
+   char code[COBALT_OAUTH_CODE_MAX];
 } cobalt_oauth_prompt;
 
 /* The authorisation response. complete() verifies state and iss. */
 typedef struct {
    char code[COBALT_OAUTH_AUTH_CODE_MAX];
    char state[COBALT_OAUTH_STATE_MAX];
-   char iss[COBALT_SERVICE_MAX];
+   char iss[COBALT_ISSUER_MAX];
 } cobalt_oauth_callback;
 
 /*
@@ -72,7 +81,8 @@ typedef struct {
     * key, push the request. On OK, *pending holds them until end(). */
    cobalt_oauth_status (*begin)(void *ctx, const char *handle, const char *scope,
                                 cobalt_oauth_prompt *prompt, void **pending);
-   /* Ask the relay once. */
+   /* Ask the relay once. Cobalt calls this every three seconds; return
+    * PENDING without asking while backing off from a rate limit. */
    cobalt_oauth_status (*poll)(void *pending, cobalt_oauth_callback *callback);
    /* The same response from what the user typed instead. The format of that
     * text is the relay's, so parsing it is the implementation's. */

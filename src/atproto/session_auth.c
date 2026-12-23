@@ -322,9 +322,9 @@ cobalt_session_run_oauth(const cobalt_job_input *in, cobalt_job_result *r, cobal
    wf_oauth_pair_poll_wipe(&poll);
 }
 
-#define OAUTH_POLL_MS 2000
+#define OAUTH_POLL_MS 3000
 /* The longest Cobalt waits for approval; a server's own limit is shorter. */
-#define OAUTH_WAIT_MS (10u * 60u * 1000u)
+#define OAUTH_WAIT_MS (5u * 60u * 1000u)
 
 static void
 clear_prompt(void)
@@ -353,12 +353,13 @@ await_callback(const cobalt_oauth_ops *ops, void *pending,
 {
    const uint32_t started = SDL_GetTicks();
    uint32_t next_poll = started;
+   bool relay_spent = false; /* it will only say "collected" from now on */
    for (;;) {
       if (auth_cancelled()) {
          return COBALT_OAUTH_PENDING;
       }
 
-      char typed[COBALT_OAUTH_AUTH_CODE_MAX];
+      char typed[COBALT_OAUTH_TYPED_MAX];
       SDL_LockMutex(g_session.lock);
       memcpy(typed, g_session.auth_typed, sizeof(typed));
       memset(g_session.auth_typed, 0, sizeof(g_session.auth_typed));
@@ -379,11 +380,14 @@ await_callback(const cobalt_oauth_ops *ops, void *pending,
       if (now - started >= OAUTH_WAIT_MS) {
          return COBALT_OAUTH_EXPIRED;
       }
-      if ((int32_t) (now - next_poll) >= 0) {
+      if (!relay_spent && (int32_t) (now - next_poll) >= 0) {
          const cobalt_oauth_status st = ops->poll(pending, callback);
          /* A dropped poll is not the end: the relay is asked again, and the
           * code can still be typed. */
-         if (st != COBALT_OAUTH_PENDING && st != COBALT_OAUTH_TRANSPORT) {
+         if (st == COBALT_OAUTH_REPLY_LOST) {
+            set_code_note("The reply was lost. Type the code your phone shows.");
+            relay_spent = true;
+         } else if (st != COBALT_OAUTH_PENDING && st != COBALT_OAUTH_TRANSPORT) {
             return st;
          }
          next_poll = SDL_GetTicks() + OAUTH_POLL_MS;

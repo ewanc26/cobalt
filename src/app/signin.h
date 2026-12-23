@@ -60,7 +60,7 @@ typedef struct {
 
    /* The waiting screen of an OAuth sign-in. */
    bool typing_code;
-   char typed_code[COBALT_OAUTH_AUTH_CODE_MAX];
+   char typed_code[COBALT_OAUTH_TYPED_MAX];
    SDL_Rect cancel_hit;
    SDL_Rect code_hit;
    bool wait_hit_valid;
