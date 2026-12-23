@@ -1,7 +1,9 @@
 #include "app/signin.h"
+#include "ui/qrview.h"
 #include "util/log.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define FIELD_SERVICE    0
@@ -9,6 +11,7 @@
 #define FIELD_PASSWORD   2
 #define ROW_SHOW_PASSWORD 3
 #define ROW_SUBMIT       4
+#define ROW_OAUTH        5
 
 typedef struct {
    const char *label;
@@ -19,7 +22,7 @@ typedef struct {
 static const field_def FIELDS[] = {
    { "Service / OAuth node", "https://auth.example", false },
    { "Handle or email",      "you.bsky.social",      false },
-   { "App password (optional)", "xxxx-xxxx-xxxx-xxxx", true },
+   { "App password (legacy, optional)", "xxxx-xxxx-xxxx-xxxx", true },
 };
 
 static char *
@@ -82,6 +85,27 @@ cobalt_signin_set_status(cobalt_signin *s, const char *message, bool is_error)
    s->status_is_error = is_error;
 }
 
+const char *
+cobalt_signin_handle(const char *identifier, const char **why)
+{
+   const char *reason = NULL;
+   const char *handle = identifier ? identifier : "";
+   if (handle[0] == '@') {
+      handle++;
+   }
+   if (handle[0] == '\0') {
+      reason = "Enter your handle.";
+   } else if (strncmp(handle, "did:", 4) == 0) {
+      reason = "Enter your handle, not a DID.";
+   } else if (strchr(handle, '@')) {
+      reason = "Enter your handle, not an email address.";
+   }
+   if (why) {
+      *why = reason;
+   }
+   return reason ? NULL : handle;
+}
+
 /* --- input --- */
 
 static void
@@ -100,6 +124,52 @@ begin_edit(cobalt_signin *s, int field)
    COBALT_LOGD("signin: editing field %d", field);
 }
 
+static void
+close_code_keyboard(cobalt_signin *s)
+{
+   s->typing_code = false;
+   volatile char *p = s->typed_code;
+   for (size_t i = 0; i < sizeof(s->typed_code); i++) {
+      p[i] = '\0';
+   }
+}
+
+/* Input while an OAuth sign-in waits for approval: cancel, or type the code. */
+static void
+update_waiting(cobalt_signin *s, const cobalt_input *in)
+{
+   if (s->typing_code) {
+      switch (cobalt_keyboard_update(&s->kb, in)) {
+         case COBALT_KB_ACCEPTED:
+            cobalt_session_submit_code(s->typed_code);
+            close_code_keyboard(s);
+            break;
+         case COBALT_KB_CANCELLED:
+            close_code_keyboard(s);
+            break;
+         case COBALT_KB_IDLE:
+         default:
+            break;
+      }
+      return;
+   }
+
+   const bool tapped = s->wait_hit_valid && in->touch_ended;
+   if (cobalt_input_pressed(in, COBALT_BTN_BACK) ||
+       (tapped && cobalt_input_tapped(in, &s->cancel_hit))) {
+      cobalt_session_cancel_sign_in();
+      return;
+   }
+   /* Only the console flow takes a typed code, and only once there is a
+    * request for it to answer. */
+   if (cobalt_session_code_entry() && cobalt_session_pair_url()[0] &&
+       (cobalt_input_pressed(in, COBALT_BTN_ALT_X) ||
+        (tapped && cobalt_input_tapped(in, &s->code_hit)))) {
+      s->typing_code = true;
+      cobalt_keyboard_open(&s->kb, s->typed_code, sizeof(s->typed_code), false, false);
+   }
+}
+
 cobalt_signin_action
 cobalt_signin_update(cobalt_signin *s, const cobalt_input *in)
 {
@@ -111,8 +181,16 @@ cobalt_signin_update(cobalt_signin *s, const cobalt_input *in)
     * user edit fields that have already been handed to the worker would only
     * mislead them about what is being sent. */
    if (cobalt_session_busy()) {
+      if (cobalt_session_signing_in_with_oauth()) {
+         update_waiting(s, in);
+      }
       return COBALT_SIGNIN_STAY;
    }
+   /* The wait ended under the keyboard. */
+   if (s->typing_code) {
+      close_code_keyboard(s);
+   }
+   s->wait_hit_valid = false;
 
    if (s->editing >= 0) {
       switch (cobalt_keyboard_update(&s->kb, in)) {
@@ -133,11 +211,19 @@ cobalt_signin_update(cobalt_signin *s, const cobalt_input *in)
       return COBALT_SIGNIN_STAY;
    }
 
+   const int buttons = cobalt_session_oauth_direct_available() ? COBALT_SIGNIN_BUTTONS
+                                                              : COBALT_SIGNIN_ROWS;
    if (cobalt_input_pressed(in, COBALT_BTN_DOWN)) {
-      s->focus = (s->focus + 1) % COBALT_SIGNIN_ROWS;
+      s->focus = (s->focus + 1) % buttons;
    }
    if (cobalt_input_pressed(in, COBALT_BTN_UP)) {
-      s->focus = (s->focus + COBALT_SIGNIN_ROWS - 1) % COBALT_SIGNIN_ROWS;
+      s->focus = (s->focus + buttons - 1) % buttons;
+   }
+   /* The two buttons sit side by side. */
+   if (buttons > ROW_OAUTH && s->focus >= ROW_SUBMIT &&
+       (cobalt_input_pressed(in, COBALT_BTN_LEFT) ||
+        cobalt_input_pressed(in, COBALT_BTN_RIGHT))) {
+      s->focus = s->focus == ROW_SUBMIT ? ROW_OAUTH : ROW_SUBMIT;
    }
 
    if (cobalt_input_pressed(in, COBALT_BTN_BACK)) {
@@ -148,7 +234,7 @@ cobalt_signin_update(cobalt_signin *s, const cobalt_input *in)
    if (cobalt_input_pressed(in, COBALT_BTN_CONFIRM)) {
       activated = s->focus;
    } else if (s->hit_valid && in->touch_ended) {
-      for (int i = 0; i < COBALT_SIGNIN_ROWS; i++) {
+      for (int i = 0; i < buttons; i++) {
          if (cobalt_input_tapped(in, &s->hit[i])) {
             s->focus = i;
             activated = i;
@@ -164,6 +250,16 @@ cobalt_signin_update(cobalt_signin *s, const cobalt_input *in)
    if (activated == ROW_SHOW_PASSWORD) {
       s->show_password = !s->show_password;
       return COBALT_SIGNIN_STAY;
+   }
+
+   if (activated == ROW_OAUTH) {
+      const char *why = NULL;
+      if (!cobalt_signin_handle(s->identifier, &why)) {
+         cobalt_signin_set_status(s, why, true);
+         s->focus = FIELD_IDENTIFIER;
+         return COBALT_SIGNIN_STAY;
+      }
+      return COBALT_SIGNIN_OAUTH;
    }
 
    if (activated != ROW_SUBMIT) {
@@ -223,20 +319,8 @@ draw_status(const cobalt_signin *s, cobalt_render *r, int y)
    const cobalt_metrics *m = cobalt_render_metrics(r);
 
    if (cobalt_session_busy()) {
-      const char *pair_url = cobalt_session_pair_url();
-      const char *pair_code = cobalt_session_pair_code();
-      if (pair_url && pair_url[0]) {
-         char pairing[COBALT_OAUTH_URL_MAX + 64];
-         snprintf(pairing, sizeof(pairing),
-                  "Open this link on another device: %s\nPair code: %s",
-                  pair_url, pair_code ? pair_code : "");
-         cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, pairing,
-                                  m->pad_edge, y, m->width - 2 * m->pad_edge, 4,
-                                  COBALT_COLOUR_TEXT_DIM);
-      } else {
-         cobalt_draw_text(r, COBALT_FONT_BODY, "Signing in...",
-                          m->pad_edge, y, COBALT_COLOUR_TEXT_DIM);
-      }
+      cobalt_draw_text(r, COBALT_FONT_BODY, "Signing in...", m->pad_edge, y,
+                       COBALT_COLOUR_TEXT_DIM);
       return;
    }
 
@@ -255,9 +339,10 @@ draw_editing(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
 {
    const cobalt_metrics *m = cobalt_render_metrics(r);
    const int field = s->editing;
+   const char *label = s->typing_code ? "Code" : FIELDS[field].label;
 
-   cobalt_draw_page_title(r, FIELDS[field].label,
-                          field == FIELD_PASSWORD
+   cobalt_draw_page_title(r, label,
+                          !s->typing_code && field == FIELD_PASSWORD
                              ? "App password, not your account password"
                              : "A / touch: type     B: backspace");
 
@@ -268,7 +353,7 @@ draw_editing(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
       char shown[128];
       char caption[96];
       cobalt_keyboard_display_text(&s->kb, shown, sizeof(shown));
-      snprintf(caption, sizeof(caption), "%s, on the GamePad", FIELDS[field].label);
+      snprintf(caption, sizeof(caption), "%s, on the GamePad", label);
       const SDL_Rect panel = cobalt_typing_area(r);
       cobalt_draw_typing_panel(r, &panel, caption, shown);
       return;
@@ -297,13 +382,121 @@ draw_editing(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
 }
 
 static void
+encode_url(cobalt_signin *s, const char *url)
+{
+   if (strcmp(s->qr_url, url) == 0) {
+      return;
+   }
+   snprintf(s->qr_url, sizeof(s->qr_url), "%s", url);
+   s->qr_size = 0;
+   uint8_t *modules = NULL;
+   int size = 0;
+   /* A longer URL only fits at the lower correction level. */
+   if (wf_qr_encode(url, WF_QR_ECC_M, &modules, &size) != WF_OK) {
+      modules = NULL;
+      if (wf_qr_encode(url, WF_QR_ECC_L, &modules, &size) != WF_OK) {
+         modules = NULL;
+      }
+   }
+   if (modules && size <= WF_QR_MAX_SIZE) {
+      memcpy(s->qr, modules, (size_t) size * (size_t) size);
+      s->qr_size = size;
+   }
+   free(modules);
+}
+
+/*
+ * An OAuth sign-in waiting for approval, drawn the same on both screens so it
+ * works with the TV off: the QR code on the left, what to type on the right.
+ */
+static void
+draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
+{
+   const cobalt_metrics *m = cobalt_render_metrics(r);
+   const bool direct = cobalt_session_code_entry();
+   const char *url = cobalt_session_pair_url();
+
+   cobalt_draw_page_title(r, "Scan to sign in", "Approve on your phone or computer");
+
+   const int top = cobalt_content_top(r);
+   const int button_h = m->font_body * 2;
+   const int buttons_y = m->height - m->pad_edge - button_h;
+   const int room = buttons_y - m->gap - top;
+
+   int text_x = m->pad_edge;
+   if (url[0]) {
+      encode_url(s, url);
+      const int px = cobalt_qr_module_px(s->qr_size, room, 10);
+      if (px > 0) {
+         cobalt_qr_draw(r, s->qr, s->qr_size, px, m->pad_edge, top);
+         text_x += (s->qr_size + 8) * px + m->pad_edge;
+      }
+   }
+   const int text_w = m->width - m->pad_edge - text_x;
+   const int line = cobalt_font_line_height(r, COBALT_FONT_CAPTION);
+   int y = top;
+
+   if (!url[0]) {
+      cobalt_draw_text(r, COBALT_FONT_BODY, "Contacting the server...", text_x, y,
+                       COBALT_COLOUR_TEXT_DIM);
+   } else {
+      const char *fallback = cobalt_session_pair_short_url();
+      const char *code = cobalt_session_pair_code();
+      cobalt_draw_text(r, COBALT_FONT_CAPTION, "Or open:", text_x, y,
+                       COBALT_COLOUR_TEXT_DIM);
+      y += line;
+      /* The full authorisation URL is long; it is only spelled out when the
+       * server gave nothing shorter. */
+      const char *spelled = fallback[0] ? fallback : url;
+      y += cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, spelled, text_x, y,
+                                    text_w, 5, COBALT_COLOUR_TEXT) + m->gap;
+      if (code[0]) {
+         char shown[COBALT_OAUTH_CODE_MAX + 16];
+         snprintf(shown, sizeof(shown), "Code: %s", code);
+         cobalt_draw_text_fitted(r, COBALT_FONT_HEADING, shown, text_x, y, text_w,
+                                 COBALT_COLOUR_TEXT);
+         y += cobalt_font_line_height(r, COBALT_FONT_HEADING) + m->gap;
+      }
+      cobalt_draw_text(r, COBALT_FONT_CAPTION, "Waiting for approval...", text_x, y,
+                       COBALT_COLOUR_TEXT_DIM);
+      y += line;
+      const char *note = cobalt_session_code_note();
+      if (note[0]) {
+         cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, note, text_x, y, text_w, 2,
+                                  COBALT_COLOUR_ERROR);
+      }
+   }
+
+   const int button_w = (m->width - 2 * m->pad_edge - text_x + m->pad_edge - m->gap) / 2;
+   const int text_off = (button_h - cobalt_font_line_height(r, COBALT_FONT_BODY)) / 2;
+   const SDL_Rect cancel = { text_x, buttons_y, button_w, button_h };
+   cobalt_draw_tile(r, &cancel, 0.0f);
+   cobalt_draw_text_centred(r, COBALT_FONT_BODY, "B: Cancel", cancel.x,
+                            cancel.y + text_off, cancel.w, COBALT_COLOUR_TEXT);
+   SDL_Rect type = { 0, 0, 0, 0 };
+   if (direct && url[0]) {
+      type = (SDL_Rect) { cancel.x + button_w + m->gap, buttons_y, button_w, button_h };
+      cobalt_draw_tile(r, &type, 0.0f);
+      cobalt_draw_text_centred(r, COBALT_FONT_BODY, "X: Type code", type.x,
+                               type.y + text_off, type.w, COBALT_COLOUR_TEXT);
+   }
+   if (surface == COBALT_SURFACE_DRC) {
+      s->cancel_hit = cancel;
+      s->code_hit = type;
+      s->wait_hit_valid = true;
+   }
+}
+
+static void
 draw_fields(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
 {
    const cobalt_metrics *m = cobalt_render_metrics(r);
    const bool touchable = (surface == COBALT_SURFACE_DRC);
 
+   const bool direct = cobalt_session_oauth_direct_available();
    cobalt_draw_page_title(r, "Sign in",
-                          "Leave App password empty to use browser OAuth");
+                          direct ? "Sign in with your handle, or a legacy app password"
+                                 : "Leave App password empty to use browser OAuth");
 
    const int top = cobalt_content_top(r);
    const int row_w = m->width - 2 * m->pad_edge;
@@ -320,6 +513,16 @@ draw_fields(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
    if (row_h < m->font_body * 2) {
       row_h = m->font_body * 2;
    }
+   /* Four rows, the buttons and two lines of status have to fit: on the
+    * GamePad the natural height pushes the buttons and every message off the
+    * bottom. The two text lines are the floor. */
+   const int status_h = 2 * cobalt_font_line_height(r, COBALT_FONT_CAPTION);
+   const int fit = (m->height - top - status_h - m->pad_edge / 2 - 5 * row_gap) / 5;
+   if (row_h > fit) {
+      row_h = fit > label_h + value_h ? fit : label_h + value_h;
+   }
+   const int inset = (row_h - label_h - value_h) / 2 < m->pad_tile / 2
+                        ? (row_h - label_h - value_h) / 2 : m->pad_tile / 2;
 
    int y = top;
    for (int i = 0; i <= ROW_SHOW_PASSWORD; i++) {
@@ -330,15 +533,15 @@ draw_fields(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
       if (i == ROW_SHOW_PASSWORD) {
          /* A toggle, not a field: its value is On or Off, never the password. */
          cobalt_draw_text(r, COBALT_FONT_CAPTION, "Show app password",
-                          row.x + m->pad_tile, row.y + m->pad_tile / 2,
+                          row.x + m->pad_tile, row.y + inset,
                           COBALT_COLOUR_TEXT_DIM);
          cobalt_draw_text(r, COBALT_FONT_BODY, s->show_password ? "On" : "Off",
                           row.x + m->pad_tile,
-                          row.y + m->pad_tile / 2 + label_h,
+                          row.y + inset + label_h,
                           COBALT_COLOUR_TEXT);
       } else {
          cobalt_draw_text(r, COBALT_FONT_CAPTION, FIELDS[i].label,
-                          row.x + m->pad_tile, row.y + m->pad_tile / 2,
+                          row.x + m->pad_tile, row.y + inset,
                           COBALT_COLOUR_TEXT_DIM);
 
          char scratch[COBALT_PASSWORD_MAX];
@@ -350,7 +553,7 @@ draw_fields(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
 
          cobalt_draw_text_fitted(r, COBALT_FONT_BODY, shown,
                                  row.x + m->pad_tile,
-                                 row.y + m->pad_tile / 2 + label_h,
+                                 row.y + inset + label_h,
                                  row_w - 2 * m->pad_tile,
                                  empty ? COBALT_COLOUR_TEXT_DIM : COBALT_COLOUR_TEXT);
       }
@@ -361,22 +564,27 @@ draw_fields(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
       y += row_h + row_gap;
    }
 
-   SDL_Rect submit = { m->pad_edge, y, row_w, row_h };
+   const int submit_w = direct ? (row_w - m->gap) / 2 : row_w;
+   SDL_Rect submit = { m->pad_edge, y, submit_w, row_h };
    cobalt_draw_tile(r, &submit, s->focus == ROW_SUBMIT ? 1.0f : 0.0f);
    const int submit_h = cobalt_font_line_height(r, COBALT_FONT_HEADING);
    cobalt_draw_text_centred(r, COBALT_FONT_HEADING, "Sign in", submit.x,
                             submit.y + (row_h - submit_h) / 2, submit.w,
                             COBALT_COLOUR_ACCENT_TEXT);
+   SDL_Rect oauth = { submit.x + submit_w + m->gap, y, submit_w, row_h };
+   if (direct) {
+      cobalt_draw_tile(r, &oauth, s->focus == ROW_OAUTH ? 1.0f : 0.0f);
+      cobalt_draw_text_centred(r, COBALT_FONT_HEADING, "Sign in with QR", oauth.x,
+                               oauth.y + (row_h - submit_h) / 2, oauth.w,
+                               COBALT_COLOUR_ACCENT_TEXT);
+   }
    if (touchable) {
       s->hit[ROW_SUBMIT] = submit;
+      s->hit[ROW_OAUTH] = oauth;
       s->hit_valid = true;
    }
 
    y += row_h + row_gap;
-   /* Two lines, not three: the unavailable-build note below needs the space
-    * more than a long error message does. */
-   draw_status(s, r, y);
-
    /* If sign-in cannot work at all, say so here rather than letting someone
     * type a password into a build that was never going to send it. */
    const char *blocker = cobalt_session_blocker();
@@ -384,9 +592,11 @@ draw_fields(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
       char note[COBALT_MESSAGE_MAX];
       snprintf(note, sizeof(note), "Sign-in is unavailable: %s. "
                                    "See Diagnostics.", blocker);
-      cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, note, m->pad_edge,
-                               m->height - m->pad_edge - 2 * m->font_caption,
+      cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, note, m->pad_edge, y,
                                row_w, 2, COBALT_COLOUR_ERROR);
+   } else {
+      /* In the same place: nothing else matters while sign-in cannot work. */
+      draw_status(s, r, y);
    }
 }
 
@@ -397,7 +607,11 @@ cobalt_signin_draw(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface
       return;
    }
 
-   if (s->editing >= 0) {
+   if (s->typing_code) {
+      draw_editing(s, r, surface);
+   } else if (cobalt_session_busy() && cobalt_session_signing_in_with_oauth()) {
+      draw_waiting(s, r, surface);
+   } else if (s->editing >= 0) {
       draw_editing(s, r, surface);
    } else {
       draw_fields(s, r, surface);

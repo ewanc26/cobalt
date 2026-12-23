@@ -13,6 +13,12 @@
 #include "atproto/labels.h"
 #include "ui/postcard.h"
 #include "atproto/session.h"
+#include "atproto/oauth_ops.h"
+#include "app/signin.h"
+#include "cache/session_store.h"
+#include "util/entropy.h"
+#include "util/rng.h"
+#include <wolfram/agent.h>
 #include "atproto/feeds.h"
 #include "input/input.h"
 #include "../../wolfram/test/mock_pds.h"
@@ -1715,6 +1721,302 @@ test_feeds(void)
    cs_stop(&s);
 }
 
+/* --- console OAuth, against a mock of atproto/oauth_ops.h --- */
+
+static struct {
+   char pds[64];
+   SDL_atomic_t approve, polls, ends, attaches, revokes;
+   cobalt_oauth_status poll_status, attach_status, revoke_status;
+   char revoked_token[COBALT_JWT_MAX];
+   bool saved_at_revoke;
+   char token[32];
+} mock;
+
+static cobalt_oauth_status
+mock_begin(void *ctx, const char *handle, const char *scope,
+           cobalt_oauth_prompt *prompt, void **pending)
+{
+   (void) ctx;
+   CHECK(strcmp(handle, "ewancroft.uk") == 0);
+   CHECK(scope == cobalt_oauth_scope());
+   snprintf(prompt->url, sizeof prompt->url,
+            "https://auth.example.com/authorize?request_uri=urn:x:1");
+   snprintf(prompt->short_url, sizeof prompt->short_url, "https://x.test/go");
+   snprintf(prompt->code, sizeof prompt->code, "WXYZ");
+   *pending = &mock;
+   return COBALT_OAUTH_OK;
+}
+
+static cobalt_oauth_status
+mock_poll(void *pending, cobalt_oauth_callback *cb)
+{
+   (void) pending;
+   SDL_AtomicAdd(&mock.polls, 1);
+   if (SDL_AtomicGet(&mock.approve)) {
+      snprintf(cb->code, sizeof cb->code, "from-relay");
+      return COBALT_OAUTH_OK;
+   }
+   return mock.poll_status;
+}
+
+static cobalt_oauth_status
+mock_typed(void *pending, const char *text, cobalt_oauth_callback *cb)
+{
+   (void) pending;
+   if (strcmp(text, "offline") == 0) {
+      return COBALT_OAUTH_TRANSPORT;
+   }
+   if (strcmp(text, "stale") == 0) {
+      return COBALT_OAUTH_EXPIRED;
+   }
+   if (strcmp(text, "right") != 0) {
+      return COBALT_OAUTH_BAD_INPUT;
+   }
+   snprintf(cb->code, sizeof cb->code, "typed");
+   return COBALT_OAUTH_OK;
+}
+
+static cobalt_oauth_status
+mock_complete(void *pending, const cobalt_oauth_callback *cb, cobalt_stored_session *s)
+{
+   (void) pending;
+   CHECK(cb->code[0] != '\0');
+   snprintf(s->service, sizeof s->service, "%s", mock.pds);
+   snprintf(s->handle, sizeof s->handle, "ewancroft.uk");
+   snprintf(s->did, sizeof s->did, "did:plc:abcdefghijklmnopqrstuvwx");
+   snprintf(s->issuer, sizeof s->issuer, "https://auth.example.com");
+   snprintf(s->refresh_jwt, sizeof s->refresh_jwt, "%s", mock.token);
+   snprintf(s->dpop_key, sizeof s->dpop_key, "key");
+   return COBALT_OAUTH_OK;
+}
+
+static void
+mock_end(void *pending)
+{
+   (void) pending;
+   SDL_AtomicAdd(&mock.ends, 1);
+}
+
+static cobalt_oauth_status
+mock_attach(void *ctx, void *agent, const cobalt_stored_session *s,
+            cobalt_oauth_persist_fn persist, void *userdata)
+{
+   (void) ctx;
+   const int n = SDL_AtomicAdd(&mock.attaches, 1) + 1;
+   if (mock.attach_status != COBALT_OAUTH_OK) {
+      return mock.attach_status;
+   }
+   /* The first use rotates the token, saved before anything uses it. */
+   cobalt_stored_session next = *s;
+   snprintf(next.refresh_jwt, sizeof next.refresh_jwt, "rotated-%d", n);
+   if (!persist(&next, userdata)) {
+      return COBALT_OAUTH_FAILED;
+   }
+   return wf_agent_set_bearer(agent, "access", s->handle, s->did) == WF_OK
+             ? COBALT_OAUTH_OK : COBALT_OAUTH_FAILED;
+}
+
+static cobalt_oauth_status
+mock_revoke(void *ctx, const cobalt_stored_session *s)
+{
+   (void) ctx;
+   SDL_AtomicAdd(&mock.revokes, 1);
+   snprintf(mock.revoked_token, sizeof mock.revoked_token, "%s", s->refresh_jwt);
+   mock.saved_at_revoke = cobalt_session_store_exists();
+   return mock.revoke_status;
+}
+
+static const cobalt_oauth_ops MOCK_OPS = {
+   NULL, mock_begin, mock_poll, mock_typed, mock_complete, mock_end,
+   mock_attach, mock_revoke,
+};
+
+static bool
+wait_prompt(void)
+{
+   for (int i = 0; i < 1000; i++) {
+      if (cobalt_session_pair_url()[0]) return true;
+      SDL_Delay(5);
+   }
+   return false;
+}
+
+static bool
+stored_is(cobalt_session_kind kind, const char *refresh)
+{
+   cobalt_stored_session s;
+   return cobalt_session_store_load(&s) && s.kind == kind &&
+          (!refresh || strcmp(s.refresh_jwt, refresh) == 0);
+}
+
+static void
+test_console_oauth(const char *svc)
+{
+   cobalt_job_result r;
+   snprintf(mock.pds, sizeof mock.pds, "%s", svc);
+   snprintf(mock.token, sizeof mock.token, "first");
+   mock.poll_status = COBALT_OAUTH_PENDING;
+   /* The store needs the generator; the host run has no seed of its own. */
+   unsigned char seed[COBALT_ENTROPY_SEED_SIZE];
+   memset(seed, 0x5a, sizeof seed);
+   CHECK(cobalt_rng_init(seed, sizeof seed));
+
+   /* Nothing installed: not offered, and nothing starts. */
+   CHECK(!cobalt_session_oauth_direct_available());
+   CHECK(!cobalt_session_begin_oauth_direct("ewancroft.uk"));
+
+   cobalt_oauth_set_ops(&MOCK_OPS);
+   CHECK(cobalt_session_oauth_direct_available());
+   CHECK(!cobalt_session_begin_oauth_direct("did:plc:abc"));
+
+   cobalt_signin screen;
+   cobalt_signin_init(&screen);
+   const cobalt_input x = press(COBALT_BTN_ALT_X);
+   const cobalt_input b = press(COBALT_BTN_BACK);
+
+   /* B on the waiting screen cancels, and nothing is kept. */
+   cobalt_session_store_clear();
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_prompt());
+   CHECK(cobalt_session_code_entry());
+   CHECK_STR(cobalt_session_pair_short_url(), "https://x.test/go");
+   CHECK_STR(cobalt_session_pair_code(), "WXYZ");
+   CHECK(cobalt_signin_update(&screen, &b) == COBALT_SIGNIN_STAY);
+   CHECK(wait_job(&r));
+   CHECK(!r.ok);
+   CHECK(strstr(r.message, "cancelled") != NULL);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_session_pair_url()[0] == '\0');
+   CHECK(SDL_AtomicGet(&mock.ends) == 1);
+   CHECK(!cobalt_session_submit_code("right"));
+
+   /* X opens the keyboard while polling goes on; a wrong code is said so and
+    * the wait continues, the right one finishes it. */
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_prompt());
+   CHECK(cobalt_signin_update(&screen, &x) == COBALT_SIGNIN_STAY);
+   CHECK(screen.typing_code);
+   CHECK(cobalt_session_submit_code("wrong"));
+   for (int i = 0; i < 1000 && !cobalt_session_code_note()[0]; i++) SDL_Delay(5);
+   CHECK(strstr(cobalt_session_code_note(), "not accepted") != NULL);
+   CHECK(cobalt_session_busy());
+   CHECK(cobalt_session_submit_code("right"));
+   CHECK(wait_job(&r));
+   CHECK(r.ok);
+   CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_IN);
+   CHECK_STR(cobalt_session_handle(), "ewancroft.uk");
+   /* The screen drops the keyboard once the wait is over. */
+   const cobalt_input none = { 0 };
+   cobalt_signin_update(&screen, &none);
+   CHECK(!screen.typing_code);
+   CHECK(stored_is(COBALT_SESSION_OAUTH, "rotated-1"));
+
+   /* A job after sign-in must not overwrite the OAuth session. */
+   CHECK(cobalt_session_begin_timeline(false));
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(stored_is(COBALT_SESSION_OAUTH, "rotated-1"));
+
+   /* Resume goes through attach; a dropped network keeps the session. */
+   CHECK(cobalt_session_begin_resume());
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(stored_is(COBALT_SESSION_OAUTH, "rotated-2"));
+   mock.attach_status = COBALT_OAUTH_TRANSPORT;
+   CHECK(cobalt_session_begin_resume());
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(stored_is(COBALT_SESSION_OAUTH, "rotated-2"));
+
+   /* A build without the core leaves it alone. */
+   cobalt_oauth_set_ops(NULL);
+   CHECK(cobalt_session_begin_resume());
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(stored_is(COBALT_SESSION_OAUTH, "rotated-2"));
+   cobalt_oauth_set_ops(&MOCK_OPS);
+
+   /* A definite refusal does not. */
+   mock.attach_status = COBALT_OAUTH_REJECTED;
+   CHECK(cobalt_session_begin_resume());
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(!cobalt_session_store_exists());
+   mock.attach_status = COBALT_OAUTH_OK;
+
+   /* An expired request says so. */
+   mock.poll_status = COBALT_OAUTH_EXPIRED;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(strstr(r.message, "expired") != NULL);
+   mock.poll_status = COBALT_OAUTH_PENDING;
+
+   /* Approval through the relay, then sign-out revokes what is saved, while it
+    * is still saved. */
+   SDL_AtomicSet(&mock.approve, 1);
+   SDL_AtomicSet(&mock.revokes, 0);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && r.ok);
+   char token[COBALT_JWT_MAX];
+   snprintf(token, sizeof token, "rotated-%d", SDL_AtomicGet(&mock.attaches));
+   CHECK(cobalt_session_begin_logout());
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(r.message[0] == '\0');
+   CHECK(SDL_AtomicGet(&mock.revokes) == 1);
+   CHECK(mock.saved_at_revoke);
+   CHECK_STR(mock.revoked_token, token);
+   CHECK(!cobalt_session_store_exists());
+
+   /* A revoke that fails still signs out here, and says so. */
+   mock.revoke_status = COBALT_OAUTH_TRANSPORT;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(cobalt_session_begin_logout());
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(strstr(r.message, "not told") != NULL);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_OUT);
+   mock.revoke_status = COBALT_OAUTH_OK;
+
+   /* A typed code that hits a dead network or a dead request says which. */
+   SDL_AtomicSet(&mock.approve, 0);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_prompt());
+   CHECK(cobalt_session_submit_code("offline"));
+   for (int i = 0; i < 1000 && !cobalt_session_code_note()[0]; i++) SDL_Delay(5);
+   CHECK(strstr(cobalt_session_code_note(), "Could not reach") != NULL);
+   CHECK(cobalt_session_submit_code("stale"));
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(strstr(r.message, "expired") != NULL);
+
+   /* Approved but unusable for now: kept, and said so. */
+   SDL_AtomicSet(&mock.approve, 1);
+   mock.attach_status = COBALT_OAUTH_TRANSPORT;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(strstr(r.message, "saved") != NULL);
+   CHECK(stored_is(COBALT_SESSION_OAUTH, "first"));
+   mock.attach_status = COBALT_OAUTH_OK;
+
+   /* Replacing a sign-in the server cannot be told about is not silent. */
+   mock.revoke_status = COBALT_OAUTH_TRANSPORT;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(strstr(r.message, "not revoked") != NULL);
+   mock.revoke_status = COBALT_OAUTH_OK;
+   SDL_AtomicSet(&mock.approve, 1);
+
+   /* An app-password sign-in over an OAuth session revokes it. */
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && r.ok);
+   SDL_AtomicSet(&mock.revokes, 0);
+   CHECK(cobalt_session_begin_login(svc, "ewancroft.test", "app-pass"));
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(SDL_AtomicGet(&mock.revokes) == 1);
+   CHECK(stored_is(COBALT_SESSION_LEGACY, "d.e.f"));
+
+   SDL_AtomicSet(&mock.approve, 0);
+   cobalt_oauth_set_ops(NULL);
+   /* The rest of the run expects no saved session and no generator. */
+   cobalt_session_store_clear();
+   cobalt_rng_shutdown();
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1818,6 +2120,8 @@ main(int argc, char **argv)
       wf_mock_pds_stop(node);
       wf_mock_pds_free(node);
    }
+
+   test_console_oauth(svc);
 
    CHECK(cobalt_session_begin_login(svc, "ewancroft.test", "app-pass"));
    CHECK(wait_job(&r));

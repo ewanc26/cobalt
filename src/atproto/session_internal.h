@@ -15,6 +15,7 @@
  */
 
 #include "atproto/session.h"
+#include "atproto/oauth_ops.h"
 #include "atproto/actors.h"
 #include "atproto/feed.h"
 #include "atproto/feeds.h"
@@ -195,6 +196,15 @@ typedef struct {
     char service[COBALT_SERVICE_MAX];
     char pair_url[COBALT_OAUTH_URL_MAX];
     char pair_code[COBALT_OAUTH_CODE_MAX];
+    char pair_short_url[COBALT_OAUTH_URL_MAX];
+    /* While an OAuth sign-in waits: asked to stop, what was typed, and what to
+     * say about it. All under `lock`. */
+    cobalt_job_kind oauth_job; /* which OAuth sign-in is in flight, or NONE */
+    bool auth_cancel;
+    char auth_typed[COBALT_OAUTH_AUTH_CODE_MAX];
+    char code_note[128];
+    /* The live session is console OAuth: the ops persist it, not publish. */
+    bool oauth_session;
 
     /* Published by the worker alongside the auth state, and read by the
      * timeline screen. Guarded by `lock` on write, read while idle. */
@@ -350,6 +360,7 @@ void cobalt_session_run_timeline(const cobalt_job_input *in, cobalt_job_result *
 /* session_auth.c: sign-in, sign-out and the agent they build. */
 void cobalt_session_run_login(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_oauth(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
+void cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_teardown_agent(void);

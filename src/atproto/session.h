@@ -67,6 +67,8 @@ typedef enum {
    COBALT_JOB_NONE = 0,
    COBALT_JOB_LOGIN,
    COBALT_JOB_OAUTH,
+   /* OAuth on the console, through atproto/oauth_ops.h. */
+   COBALT_JOB_OAUTH_DIRECT,
    COBALT_JOB_RESUME,
    COBALT_JOB_LOGOUT,
    COBALT_JOB_TIMELINE,
@@ -209,6 +211,24 @@ bool cobalt_session_begin_resume(void);
 
 /* Delete the session server-side and wipe the stored credentials. */
 bool cobalt_session_begin_logout(void);
+
+/* Whether this build can sign in with OAuth on the console: something has
+ * installed atproto/oauth_ops.h. */
+bool cobalt_session_oauth_direct_available(void);
+/* Handle only, never a DID. */
+bool cobalt_session_begin_oauth_direct(const char *handle);
+
+/* True while either OAuth sign-in (node or console) is in flight. */
+bool cobalt_session_signing_in_with_oauth(void);
+/* Stop waiting for approval. Takes effect at the worker's next look. */
+void cobalt_session_cancel_sign_in(void);
+/* Console OAuth: hand over what the user typed instead of scanning. */
+bool cobalt_session_submit_code(const char *text);
+/* The fallback URL, and a note about the last code typed ("" for none). */
+const char *cobalt_session_pair_short_url(void);
+const char *cobalt_session_code_note(void);
+/* True while the sign-in in flight can take a typed code. */
+bool cobalt_session_code_entry(void);
 
 /*
  * Fetch the timeline. `paging` appends the next page using the cursor from the

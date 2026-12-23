@@ -532,6 +532,7 @@ handle_job_result(cobalt_app *app, const cobalt_job_result *result)
 {
    switch (result->kind) {
       case COBALT_JOB_OAUTH:
+      case COBALT_JOB_OAUTH_DIRECT:
       case COBALT_JOB_LOGIN:
          if (result->ok) {
             /* Wolfram has its own copy now, so this one has no reason to live
@@ -584,7 +585,9 @@ handle_job_result(cobalt_app *app, const cobalt_job_result *result)
          break;
 
       case COBALT_JOB_LOGOUT:
-         set_notice(app, "Signed out.", false);
+         /* The message is there when the server could not be told. */
+         set_notice(app, result->message[0] ? result->message : "Signed out.",
+                    result->message[0] != '\0');
          cobalt_signin_init(&app->signin);
          cobalt_timeline_init(&app->timeline);
    cobalt_timeline_init(&app->bookmarks);
