@@ -12,6 +12,7 @@ cobalt_session_teardown_agent(void)
    SDL_LockMutex(g_session.lock);
    cobalt_live_follows_clear(&g_session.live_follows);
    SDL_UnlockMutex(g_session.lock);
+   g_session.oauth_session = false;
    if (g_session.wf) {
       wf_agent_free(g_session.wf);
       g_session.wf = NULL;
@@ -80,6 +81,29 @@ new_wf_agent(const char *service)
    return agent;
 }
 
+/* Revoke a console OAuth session. True when there was nothing to revoke. */
+static bool
+revoke_session(const cobalt_stored_session *session)
+{
+   if (session->kind != COBALT_SESSION_OAUTH) {
+      return true;
+   }
+   const cobalt_oauth_ops *ops = cobalt_oauth_get_ops();
+   const bool revoked = ops && ops->revoke(ops->ctx, session) == COBALT_OAUTH_OK;
+   if (!revoked) {
+      COBALT_LOGW("session: could not revoke an OAuth session");
+   }
+   return revoked;
+}
+
+/* What a replaced sign-in leaves behind when the server could not be told. */
+static void
+note_unrevoked(cobalt_job_result *r)
+{
+   cobalt_session_set_message(r, "Signed in, but the old sign-in was not revoked. Remove it "
+                                 "from your account's connected apps.");
+}
+
 void
 cobalt_session_run_login(const cobalt_job_input *in, cobalt_job_result *r, cobalt_auth_state *state)
 {
@@ -123,7 +147,17 @@ cobalt_session_run_login(const cobalt_job_input *in, cobalt_job_result *r, cobal
       return;
    }
 
-   if (!cobalt_session_publish()) {
+   /* A console OAuth session being replaced is revoked, but only once its
+    * replacement is safely on the card. */
+   cobalt_stored_session replaced;
+   cobalt_session_store_load(&replaced);
+   const bool saved = cobalt_session_publish();
+   if (saved && !revoke_session(&replaced)) {
+      note_unrevoked(r);
+   }
+   memset(&replaced, 0, sizeof(replaced));
+
+   if (!saved) {
       /* Signed in, but the credentials will not outlive this run. Worth saying
        * out loud rather than silently making the user retype next boot. */
       cobalt_session_set_message(r, "Signed in, but the session could not be saved to the SD "
@@ -146,22 +180,47 @@ pair_on_code(const wf_oauth_pair_begin *begin, void *userdata)
    SDL_UnlockMutex(g_session.lock);
 }
 
+/* Quitting, or B on the waiting screen. */
+static bool
+auth_cancelled(void)
+{
+   SDL_LockMutex(g_session.lock);
+   const bool stop = g_session.stop || g_session.auth_cancel;
+   SDL_UnlockMutex(g_session.lock);
+   return stop;
+}
+
+/*
+ * The point after which a sign-in is no longer cancellable: false if it was
+ * cancelled first. Clearing oauth_job takes the Cancel button off the screen.
+ */
+static bool
+commit_sign_in(void)
+{
+   SDL_LockMutex(g_session.lock);
+   const bool go = !g_session.stop && !g_session.auth_cancel;
+   if (go) {
+      g_session.oauth_job = COBALT_JOB_NONE;
+   }
+   SDL_UnlockMutex(g_session.lock);
+   return go;
+}
+
 static int
 pair_cancel(void *userdata)
 {
    (void) userdata;
-   /* Quitting mid-pairing stops polling instead of waiting out the window. */
-   SDL_LockMutex(g_session.lock);
-   const bool stop = g_session.stop;
-   SDL_UnlockMutex(g_session.lock);
-   return stop ? 1 : 0;
+   return auth_cancelled() ? 1 : 0;
 }
 
 static void
 pair_sleep(unsigned ms, void *userdata)
 {
    (void) userdata;
-   SDL_Delay(ms);
+   /* In slices, so cancelling does not wait out the poll interval. */
+   for (unsigned waited = 0; waited < ms && !auth_cancelled(); waited += 100) {
+      SDL_Delay(100);
+   }
 }
 
 /*
@@ -229,6 +288,12 @@ cobalt_session_run_oauth(const cobalt_job_input *in, cobalt_job_result *r, cobal
          return;
    }
 
+   if (!commit_sign_in()) {
+      wf_oauth_pair_poll_wipe(&poll);
+      cobalt_session_set_message(r, "Sign-in was cancelled.");
+      return;
+   }
+
    cobalt_session_teardown_agent();
    g_session.wf = new_wf_agent(poll.service);
    if (!g_session.wf) {
@@ -244,11 +309,259 @@ cobalt_session_run_oauth(const cobalt_job_input *in, cobalt_job_result *r, cobal
       cobalt_session_set_message(r, "The OAuth node returned an unusable session.");
       return;
    }
-   cobalt_session_publish();
+   cobalt_stored_session replaced;
+   cobalt_session_store_load(&replaced);
+   const bool saved = cobalt_session_publish();
    *state = COBALT_AUTH_SIGNED_IN;
    r->ok = true;
    snprintf(r->message, sizeof(r->message), "Signed in as %.160s", poll.handle);
+   if (saved && !revoke_session(&replaced)) {
+      note_unrevoked(r);
+   }
+   memset(&replaced, 0, sizeof(replaced));
    wf_oauth_pair_poll_wipe(&poll);
+}
+
+#define OAUTH_POLL_MS 2000
+/* The longest Cobalt waits for approval; a server's own limit is shorter. */
+#define OAUTH_WAIT_MS (10u * 60u * 1000u)
+
+static void
+clear_prompt(void)
+{
+   SDL_LockMutex(g_session.lock);
+   g_session.pair_url[0] = '\0';
+   g_session.pair_short_url[0] = '\0';
+   g_session.pair_code[0] = '\0';
+   g_session.code_note[0] = '\0';
+   memset(g_session.auth_typed, 0, sizeof(g_session.auth_typed));
+   SDL_UnlockMutex(g_session.lock);
+}
+
+static void
+set_code_note(const char *note)
+{
+   SDL_LockMutex(g_session.lock);
+   snprintf(g_session.code_note, sizeof(g_session.code_note), "%s", note);
+   SDL_UnlockMutex(g_session.lock);
+}
+
+/* Wait for the relay or a typed code. */
+static cobalt_oauth_status
+await_callback(const cobalt_oauth_ops *ops, void *pending,
+               cobalt_oauth_callback *callback)
+{
+   const uint32_t started = SDL_GetTicks();
+   uint32_t next_poll = started;
+   for (;;) {
+      if (auth_cancelled()) {
+         return COBALT_OAUTH_PENDING;
+      }
+
+      char typed[COBALT_OAUTH_AUTH_CODE_MAX];
+      SDL_LockMutex(g_session.lock);
+      memcpy(typed, g_session.auth_typed, sizeof(typed));
+      memset(g_session.auth_typed, 0, sizeof(g_session.auth_typed));
+      SDL_UnlockMutex(g_session.lock);
+      if (typed[0]) {
+         const cobalt_oauth_status st = ops->typed(pending, typed, callback);
+         memset(typed, 0, sizeof(typed));
+         if (st == COBALT_OAUTH_BAD_INPUT) {
+            set_code_note("That code was not accepted. Check it and try again.");
+         } else if (st == COBALT_OAUTH_TRANSPORT) {
+            set_code_note("Could not reach the server. Type the code again.");
+         } else if (st != COBALT_OAUTH_PENDING) {
+            return st;
+         }
+      }
+
+      const uint32_t now = SDL_GetTicks();
+      if (now - started >= OAUTH_WAIT_MS) {
+         return COBALT_OAUTH_EXPIRED;
+      }
+      if ((int32_t) (now - next_poll) >= 0) {
+         const cobalt_oauth_status st = ops->poll(pending, callback);
+         /* A dropped poll is not the end: the relay is asked again, and the
+          * code can still be typed. */
+         if (st != COBALT_OAUTH_PENDING && st != COBALT_OAUTH_TRANSPORT) {
+            return st;
+         }
+         next_poll = SDL_GetTicks() + OAUTH_POLL_MS;
+      }
+      SDL_Delay(50);
+   }
+}
+
+static void
+describe_oauth_failure(cobalt_job_result *r, cobalt_oauth_status st)
+{
+   switch (st) {
+      case COBALT_OAUTH_EXPIRED:
+         cobalt_session_set_message(r, "The sign-in request expired. Start it again.");
+         break;
+      case COBALT_OAUTH_REJECTED:
+         cobalt_session_set_message(r, "The server refused the sign-in.");
+         break;
+      case COBALT_OAUTH_TRANSPORT:
+         cobalt_session_set_message(r, "Could not reach the server. Check the network connection.");
+         break;
+      default:
+         cobalt_session_set_message(r, "OAuth sign-in failed.");
+         break;
+   }
+}
+
+static bool
+persist_oauth(const cobalt_stored_session *session, void *userdata)
+{
+   (void) userdata;
+   cobalt_stored_session copy = *session;
+   copy.kind = COBALT_SESSION_OAUTH;
+   const bool saved = cobalt_session_store_save(&copy);
+   memset(&copy, 0, sizeof(copy));
+   return saved;
+}
+
+/* Give a fresh agent the stored session. Sets no message and keeps the store. */
+static cobalt_oauth_status
+attach_oauth(const cobalt_oauth_ops *ops, const cobalt_stored_session *session)
+{
+   cobalt_session_teardown_agent();
+   SDL_LockMutex(g_session.lock);
+   snprintf(g_session.service, sizeof(g_session.service), "%s", session->service);
+   SDL_UnlockMutex(g_session.lock);
+
+   g_session.wf = new_wf_agent(session->service);
+   g_session.prefs_loaded = false;
+   if (!g_session.wf) {
+      return COBALT_OAUTH_FAILED;
+   }
+   const cobalt_oauth_status st =
+      ops->attach(ops->ctx, g_session.wf, session, persist_oauth, NULL);
+   if (st != COBALT_OAUTH_OK) {
+      cobalt_session_teardown_agent();
+      return st;
+   }
+   g_session.oauth_session = true;
+   SDL_LockMutex(g_session.lock);
+   snprintf(g_session.handle, sizeof(g_session.handle), "%s", session->handle);
+   snprintf(g_session.did, sizeof(g_session.did), "%s", session->did);
+   SDL_UnlockMutex(g_session.lock);
+   return COBALT_OAUTH_OK;
+}
+
+void
+cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r,
+                                cobalt_auth_state *state)
+{
+   const cobalt_oauth_ops *ops = cobalt_oauth_get_ops();
+   if (!ops) {
+      cobalt_session_set_message(r, "This build cannot sign in with OAuth on the console.");
+      return;
+   }
+
+   cobalt_oauth_prompt prompt;
+   memset(&prompt, 0, sizeof(prompt));
+   void *pending = NULL;
+   cobalt_oauth_status st =
+      ops->begin(ops->ctx, in->identifier, cobalt_oauth_scope(), &prompt, &pending);
+   if (st != COBALT_OAUTH_OK) {
+      describe_oauth_failure(r, st);
+      return;
+   }
+
+   SDL_LockMutex(g_session.lock);
+   snprintf(g_session.pair_url, sizeof(g_session.pair_url), "%s", prompt.url);
+   snprintf(g_session.pair_short_url, sizeof(g_session.pair_short_url), "%s", prompt.short_url);
+   snprintf(g_session.pair_code, sizeof(g_session.pair_code), "%s", prompt.code);
+   SDL_UnlockMutex(g_session.lock);
+
+   cobalt_oauth_callback callback;
+   cobalt_stored_session session;
+   memset(&callback, 0, sizeof(callback));
+   memset(&session, 0, sizeof(session));
+   st = await_callback(ops, pending, &callback);
+   if (st == COBALT_OAUTH_OK) {
+      st = ops->complete(pending, &callback, &session);
+   }
+   ops->end(pending);
+   memset(&callback, 0, sizeof(callback));
+   clear_prompt();
+
+   const bool failed = st != COBALT_OAUTH_OK && st != COBALT_OAUTH_PENDING;
+   if (failed && !auth_cancelled()) {
+      memset(&session, 0, sizeof(session));
+      describe_oauth_failure(r, st);
+      return;
+   }
+   if (!commit_sign_in()) {
+      /* Cancelled while the exchange was in flight: do not keep what it gave. */
+      if (st == COBALT_OAUTH_OK) {
+         ops->revoke(ops->ctx, &session);
+      }
+      memset(&session, 0, sizeof(session));
+      cobalt_session_set_message(r, "Sign-in was cancelled.");
+      return;
+   }
+   /* Saved before it is used: its refresh token works once. The one it
+    * replaces is revoked only after that. */
+   cobalt_stored_session replaced;
+   cobalt_session_store_load(&replaced);
+   session.kind = COBALT_SESSION_OAUTH;
+   if (!cobalt_session_store_save(&session)) {
+      ops->revoke(ops->ctx, &session);
+      memset(&session, 0, sizeof(session));
+      memset(&replaced, 0, sizeof(replaced));
+      cobalt_session_set_message(r, "The sign-in could not be saved to the SD card, so it was "
+                                    "not kept.");
+      return;
+   }
+   const bool revoked = revoke_session(&replaced);
+   memset(&replaced, 0, sizeof(replaced));
+
+   st = attach_oauth(ops, &session);
+   memset(&session, 0, sizeof(session));
+   if (st == COBALT_OAUTH_REJECTED) {
+      cobalt_session_store_clear();
+      describe_oauth_failure(r, st);
+      return;
+   }
+   if (st != COBALT_OAUTH_OK) {
+      cobalt_session_set_message(r, "Approved and saved, but the server could not be used yet. "
+                                    "Cobalt tries again the next time it starts.");
+      return;
+   }
+   if (!revoked) {
+      note_unrevoked(r);
+   }
+   *state = COBALT_AUTH_SIGNED_IN;
+   r->ok = true;
+   COBALT_LOGI("session: signed in with OAuth as %s", g_session.handle);
+}
+
+static void
+resume_oauth(const cobalt_stored_session *stored, cobalt_job_result *r,
+             cobalt_auth_state *state)
+{
+   const cobalt_oauth_ops *ops = cobalt_oauth_get_ops();
+   if (!ops) {
+      /* Not this build's to throw away. */
+      cobalt_session_set_message(r, "This build cannot use the saved OAuth sign-in.");
+      return;
+   }
+   const cobalt_oauth_status st = attach_oauth(ops, stored);
+   if (st != COBALT_OAUTH_OK) {
+      describe_oauth_failure(r, st);
+      /* Only a definite refusal: anything else may work next time. */
+      if (st == COBALT_OAUTH_REJECTED) {
+         cobalt_session_store_clear();
+         cobalt_session_set_message(r, "The saved sign-in is no longer valid. Sign in again.");
+      }
+      return;
+   }
+   *state = COBALT_AUTH_SIGNED_IN;
+   r->ok = true;
+   COBALT_LOGI("session: resumed as %s", g_session.handle);
 }
 
 void
@@ -269,6 +582,12 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
       } else {
          cobalt_session_set_message(r, "No saved session was found.");
       }
+      return;
+   }
+
+   if (stored.kind == COBALT_SESSION_OAUTH) {
+      resume_oauth(&stored, r, state);
+      memset(&stored, 0, sizeof(stored));
       return;
    }
 
@@ -337,7 +656,16 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
 void
 cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
 {
-   if (g_session.wf) {
+   /* While the credentials are still on the card. An OAuth session that
+    * cannot be read back cannot be revoked, and that is not success. */
+   cobalt_stored_session stored;
+   const bool loaded = cobalt_session_store_load(&stored);
+   const bool revoked = loaded ? revoke_session(&stored) : !g_session.oauth_session;
+   memset(&stored, 0, sizeof(stored));
+
+   if (g_session.wf && g_session.oauth_session) {
+      cobalt_session_teardown_agent();
+   } else if (g_session.wf) {
       /* Best effort. Wolfram clears the local session either way, and a user
        * who asked to sign out must end up signed out even if the PDS is
        * unreachable — so a failure here is logged, not surfaced. */
@@ -380,6 +708,10 @@ cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
 
    *state = COBALT_AUTH_SIGNED_OUT;
    r->ok = true;
+   if (!revoked) {
+      cobalt_session_set_message(r, "Signed out here, but the server was not told. Remove "
+                                    "Cobalt from your account's connected apps.");
+   }
    COBALT_LOGI("session: signed out");
 }
 
@@ -428,7 +760,8 @@ cobalt_session_begin_oauth(const char *oauth_node, const char *handle)
    }
 
    SDL_LockMutex(g_session.lock);
-   if (g_session.busy) {
+   /* The wait cannot run on the frame loop, which draws its Cancel button. */
+   if (g_session.busy || !g_session.thread) {
       SDL_UnlockMutex(g_session.lock);
       return false;
    }
@@ -436,13 +769,115 @@ cobalt_session_begin_oauth(const char *oauth_node, const char *handle)
    snprintf(g_session.input.service, sizeof(g_session.input.service), "%s", service);
    snprintf(g_session.input.identifier, sizeof(g_session.input.identifier), "%s", handle);
    g_session.pending = COBALT_JOB_OAUTH;
+   g_session.oauth_job = COBALT_JOB_OAUTH;
    g_session.busy = true;
    g_session.have_result = false;
    g_session.resting_state = g_session.state;
    g_session.state = COBALT_AUTH_WORKING;
    g_session.pair_url[0] = '\0';
+   g_session.pair_short_url[0] = '\0';
    g_session.pair_code[0] = '\0';
+   g_session.code_note[0] = '\0';
+   g_session.auth_cancel = false;
+   memset(g_session.auth_typed, 0, sizeof(g_session.auth_typed));
    SDL_CondSignal(g_session.wake);
+   SDL_UnlockMutex(g_session.lock);
+   return true;
+}
+
+bool
+cobalt_session_oauth_direct_available(void)
+{
+   return cobalt_oauth_get_ops() != NULL;
+}
+
+bool
+cobalt_session_begin_oauth_direct(const char *handle)
+{
+   bool available = cobalt_session_available();
+#ifdef COBALT_E2E_HOST
+   available = g_session.initialised;
+#endif
+   if (!cobalt_session_oauth_direct_available() || !handle || !handle[0] ||
+       !strncmp(handle, "did:", 4) || strlen(handle) >= COBALT_IDENTIFIER_MAX ||
+       !available) {
+      return false;
+   }
+
+   SDL_LockMutex(g_session.lock);
+   /* The wait cannot run on the frame loop, which draws its Cancel button. */
+   if (g_session.busy || !g_session.thread) {
+      SDL_UnlockMutex(g_session.lock);
+      return false;
+   }
+   memset(&g_session.input, 0, sizeof(g_session.input));
+   snprintf(g_session.input.identifier, sizeof(g_session.input.identifier), "%s", handle);
+   g_session.pending = COBALT_JOB_OAUTH_DIRECT;
+   g_session.oauth_job = COBALT_JOB_OAUTH_DIRECT;
+   g_session.busy = true;
+   g_session.have_result = false;
+   g_session.resting_state = g_session.state;
+   g_session.state = COBALT_AUTH_WORKING;
+   g_session.pair_url[0] = '\0';
+   g_session.pair_short_url[0] = '\0';
+   g_session.pair_code[0] = '\0';
+   g_session.code_note[0] = '\0';
+   g_session.auth_cancel = false;
+   memset(g_session.auth_typed, 0, sizeof(g_session.auth_typed));
+   SDL_CondSignal(g_session.wake);
+   SDL_UnlockMutex(g_session.lock);
+   return true;
+}
+
+bool
+cobalt_session_signing_in_with_oauth(void)
+{
+   if (!g_session.lock) {
+      return false;
+   }
+   SDL_LockMutex(g_session.lock);
+   const bool yes = g_session.busy && g_session.oauth_job != COBALT_JOB_NONE;
+   SDL_UnlockMutex(g_session.lock);
+   return yes;
+}
+
+bool
+cobalt_session_code_entry(void)
+{
+   if (!g_session.lock) {
+      return false;
+   }
+   SDL_LockMutex(g_session.lock);
+   const bool yes = g_session.busy && g_session.oauth_job == COBALT_JOB_OAUTH_DIRECT;
+   SDL_UnlockMutex(g_session.lock);
+   return yes;
+}
+
+void
+cobalt_session_cancel_sign_in(void)
+{
+   if (!g_session.lock) {
+      return;
+   }
+   SDL_LockMutex(g_session.lock);
+   g_session.auth_cancel = true;
+   SDL_UnlockMutex(g_session.lock);
+}
+
+bool
+cobalt_session_submit_code(const char *text)
+{
+   if (!g_session.lock || !text || !text[0] ||
+       strlen(text) >= sizeof(g_session.auth_typed)) {
+      return false;
+   }
+   SDL_LockMutex(g_session.lock);
+   if (!g_session.busy || g_session.oauth_job != COBALT_JOB_OAUTH_DIRECT) {
+      SDL_UnlockMutex(g_session.lock);
+      return false;
+   }
+   snprintf(g_session.auth_typed, sizeof(g_session.auth_typed), "%s", text);
+   g_session.code_note[0] = '\0';
    SDL_UnlockMutex(g_session.lock);
    return true;
 }

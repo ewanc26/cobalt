@@ -121,6 +121,8 @@ UNIT_SOURCES := \
 	$(SRC)/ui/videoduration.c \
 	$(SRC)/ui/keyboard.c \
 	$(SRC)/ui/popup.c \
+	$(SRC)/ui/qrview.c \
+	$(SRC)/atproto/oauth_scope.c \
 	$(SRC)/ui/imageview.c \
 	$(SRC)/util/rng.c \
 	$(SRC)/util/clock.c \

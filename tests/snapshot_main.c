@@ -6,6 +6,7 @@
 #include "app/app.h"
 #include "app/app_internal.h"
 #include "atproto/session.h"
+#include "atproto/oauth_ops.h"
 #include "atproto/session_internal.h"
 #include "atproto/feed.h"
 #include "atproto/feeds.h"
@@ -595,6 +596,63 @@ press_n(cobalt_button btn, int n)
    for (int i = 0; i < n; i++) { frame(btn); settle(1); }
 }
 
+/* A console-OAuth request that is never answered, to draw the waiting screen
+ * with a URL as long as a real pushed request's. */
+static cobalt_oauth_status
+shot_begin(void *ctx, const char *handle, const char *scope,
+           cobalt_oauth_prompt *prompt, void **pending)
+{
+   (void) ctx; (void) handle; (void) scope;
+   snprintf(prompt->url, sizeof prompt->url,
+            "https://bsky.social/oauth/authorize?client_id=https%%3A%%2F%%2Fcroft.click"
+            "%%2Foauth%%2Fcobalt%%2Fclient-metadata.json&request_uri=urn%%3Aietf%%3A"
+            "params%%3Aoauth%%3Arequest_uri%%3Areq-0123456789abcdef0123456789abcdef");
+   *pending = prompt;
+   return COBALT_OAUTH_OK;
+}
+
+static cobalt_oauth_status
+shot_poll(void *pending, cobalt_oauth_callback *callback)
+{
+   (void) pending; (void) callback;
+   return COBALT_OAUTH_PENDING;
+}
+
+static void
+shot_end(void *pending)
+{
+   (void) pending;
+}
+
+static const cobalt_oauth_ops SHOT_OPS = {
+   NULL, shot_begin, shot_poll, NULL, NULL, shot_end, NULL, NULL,
+};
+
+static void
+shoot_oauth_signin(void)
+{
+   cobalt_oauth_set_ops(&SHOT_OPS);
+   g_app->screen = COBALT_SCREEN_SIGN_IN;
+   settle(2);
+   cobalt_signin_set_status(&g_app->signin, "Enter your handle, not a DID.", true);
+   shoot("signin-oauth-offered");
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.test"));
+   WAIT_UNTIL(cobalt_session_pair_url()[0] != '\0', 5000);
+   settle(3);
+   CHECK(g_app->signin.qr_size > 0);
+   shoot("signin-oauth-waiting");
+   frame(COBALT_BTN_ALT_X);
+   settle(2);
+   CHECK(g_app->signin.typing_code);
+   shoot("signin-oauth-code");
+   cobalt_session_cancel_sign_in();
+   WAIT_UNTIL(!cobalt_session_busy(), 5000);
+   settle(3);
+   cobalt_oauth_set_ops(NULL);
+   g_app->screen = COBALT_SCREEN_HOME;
+   settle(3);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -674,6 +732,7 @@ main(int argc, char **argv)
 
    settle(5);
    shoot("home-signedout");
+   shoot_oauth_signin();
 
    wf_mock_pds *pds = NULL;
    int port = 0;

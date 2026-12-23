@@ -151,6 +151,18 @@ cobalt_session_pair_code(void)
 }
 
 const char *
+cobalt_session_pair_short_url(void)
+{
+   return g_session.pair_short_url;
+}
+
+const char *
+cobalt_session_code_note(void)
+{
+   return g_session.code_note;
+}
+
+const char *
 cobalt_session_service(void)
 {
    return g_session.service[0] ? g_session.service : DEFAULT_SERVICE;
@@ -365,6 +377,12 @@ cobalt_session_describe_failure(cobalt_job_result *r, wf_status status, cobalt_j
 bool
 cobalt_session_publish(void)
 {
+   /* A console OAuth session is saved by its persist callback as it rotates;
+    * what the agent can report here is not what resumes it. */
+   if (g_session.oauth_session) {
+      return true;
+   }
+
    wf_session_data data;
    memset(&data, 0, sizeof(data));
    if (wf_agent_get_session_data(g_session.wf, &data) != WF_OK) {
@@ -451,6 +469,9 @@ run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *sta
    switch (kind) {
       case COBALT_JOB_LOGIN:  cobalt_session_run_login(in, &r, state);  break;
       case COBALT_JOB_OAUTH:  cobalt_session_run_oauth(in, &r, state);  break;
+      case COBALT_JOB_OAUTH_DIRECT:
+         cobalt_session_run_oauth_direct(in, &r, state);
+         break;
       case COBALT_JOB_RESUME: cobalt_session_run_resume(&r, state);     break;
       case COBALT_JOB_LOGOUT: cobalt_session_run_logout(&r, state);     break;
       case COBALT_JOB_TIMELINE: cobalt_session_run_timeline(in, &r, state); break;
@@ -594,6 +615,7 @@ worker_main(void *unused)
       g_session.result = result;
       g_session.have_result = true;
       g_session.busy = false;
+      g_session.oauth_job = COBALT_JOB_NONE;
       g_session.state = state;
    }
    SDL_UnlockMutex(g_session.lock);

@@ -494,6 +494,18 @@ cobalt_app_update_signin(cobalt_app *app, const cobalt_input *in)
          }
          break;
 
+      case COBALT_SIGNIN_OAUTH:
+         if (!cobalt_session_begin_oauth_direct(
+                cobalt_signin_handle(app->signin.identifier, NULL))) {
+            cobalt_signin_set_status(&app->signin,
+                                     "Could not start the sign-in request.", true);
+         } else {
+            /* Not used by this flow, so no reason to keep it. */
+            cobalt_signin_clear_password(&app->signin);
+            cobalt_signin_set_status(&app->signin, "", false);
+         }
+         break;
+
       case COBALT_SIGNIN_STAY:
       default:
          break;

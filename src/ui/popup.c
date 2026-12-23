@@ -1,4 +1,5 @@
 #include "ui/popup.h"
+#include "ui/qrview.h"
 #include "ui/theme.h"
 
 #include <stdio.h>
@@ -65,33 +66,6 @@ bool
 cobalt_popup_text_is_link(const char *text)
 {
    return text && (strncmp(text, "http://", 7) == 0 || strncmp(text, "https://", 8) == 0);
-}
-
-/* Largest whole-pixel module that fits `room` pixels with the four-module quiet
- * zone, at most `cap`; 0 when even one pixel per module does not fit. */
-static int
-qr_module_px(const cobalt_popup *p, int room, int cap)
-{
-   int px = p->qr_size > 0 ? room / (p->qr_size + 8) : 0;
-   return px > cap ? cap : px;
-}
-
-static void
-draw_qr(cobalt_render *r, const cobalt_popup *p, int module_px, int x, int y)
-{
-   const int quiet = 4 * module_px;
-   const int side = p->qr_size * module_px + 2 * quiet;
-   const SDL_Rect paper = { x, y, side, side };
-   cobalt_fill_rect(r, &paper, (SDL_Color) { 0xFF, 0xFF, 0xFF, 0xFF });
-   for (int row = 0; row < p->qr_size; row++) {
-      for (int col = 0; col < p->qr_size; col++) {
-         if (p->qr[row * p->qr_size + col]) {
-            const SDL_Rect m = { x + quiet + col * module_px, y + quiet + row * module_px,
-                                 module_px, module_px };
-            cobalt_fill_rect(r, &m, (SDL_Color) { 0, 0, 0, 0xFF });
-         }
-      }
-   }
 }
 
 void
@@ -205,7 +179,7 @@ cobalt_popup_draw(cobalt_popup *p, cobalt_render *r, cobalt_surface_id surface)
    /* A link's QR code takes whatever the two text lines leave, up to 6px modules. */
    int qr_px = 0;
    if (p->text_mode && p->qr_size > 0) {
-      qr_px = qr_module_px(p, max_h - fixed - rows * row_h, 6);
+      qr_px = cobalt_qr_module_px(p->qr_size, max_h - fixed - rows * row_h, 6);
       if (qr_px < 1) {
          qr_px = 0;
       }
@@ -232,7 +206,8 @@ cobalt_popup_draw(cobalt_popup *p, cobalt_render *r, cobalt_surface_id surface)
       cobalt_draw_text_wrapped(r, COBALT_FONT_BODY, p->text, p->panel.x + pad, y,
                                w - 2 * pad, 2, COBALT_COLOUR_TEXT);
       if (qr_side) {
-         draw_qr(r, p, qr_px, p->panel.x + (w - qr_side) / 2, y + 2 * row_h + pad / 2);
+         cobalt_qr_draw(r, p->qr, p->qr_size, qr_px, p->panel.x + (w - qr_side) / 2,
+                        y + 2 * row_h + pad / 2);
       }
    } else {
       const int line = cobalt_font_line_height(r, COBALT_FONT_BODY);

@@ -34,6 +34,7 @@
 #include "app/messages.h"
 #include "atproto/prefs.h"
 #include "cache/session_store.h"
+#include "atproto/oauth_ops.h"
 #include "ui/imagecache.h"
 #include "ui/imageview.h"
 #include "ui/keyboard.h"
@@ -456,6 +457,156 @@ test_session_store_needs_entropy(void)
 
    cobalt_session_store_clear();
    memset(&written, 0, sizeof(written));
+}
+
+/* --- console OAuth storage --- */
+
+static void
+fill_oauth_session(cobalt_stored_session *s, const char *refresh)
+{
+   memset(s, 0, sizeof(*s));
+   s->kind = COBALT_SESSION_OAUTH;
+   snprintf(s->service, sizeof(s->service), "https://pds.example.com");
+   snprintf(s->handle, sizeof(s->handle), "someone.bsky.social");
+   snprintf(s->did, sizeof(s->did), "did:plc:abcdefghijklmnopqrstuvwx");
+   snprintf(s->issuer, sizeof(s->issuer), "https://auth.example.com");
+   snprintf(s->refresh_jwt, sizeof(s->refresh_jwt), "%s", refresh);
+   snprintf(s->dpop_key, sizeof(s->dpop_key), "DPOPPRIVATEKEYMATERIAL");
+}
+
+/* The format version byte, after the eight of magic. */
+static int
+stored_version(const char *path)
+{
+   FILE *f = fopen(path, "rb");
+   if (!f || fseek(f, 8, SEEK_SET) != 0) {
+      if (f) fclose(f);
+      return -1;
+   }
+   const int v = fgetc(f);
+   fclose(f);
+   return v;
+}
+
+static int
+rename_fails(const char *from, const char *to)
+{
+   (void) from;
+   (void) to;
+   return -1;
+}
+
+static void
+test_session_store_oauth(const char *root)
+{
+   begin("credential store: console OAuth sessions");
+
+   char path[512];
+   char tmp[512];
+   snprintf(path, sizeof(path), "%s/users/0/session.dat", root);
+   snprintf(tmp, sizeof(tmp), "%s/users/0/session.dat.tmp", root);
+
+   /* App-password and node sessions keep the format older builds read. */
+   cobalt_stored_session legacy;
+   fill_session(&legacy);
+   CHECK(cobalt_session_store_save(&legacy));
+   CHECK(stored_version(path) == 1);
+   cobalt_stored_session read;
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(read.kind == COBALT_SESSION_LEGACY);
+   CHECK_STR(read.dpop_key, "");
+
+   cobalt_stored_session written;
+   fill_oauth_session(&written, "REFRESH-ONE");
+   snprintf(written.access_jwt, sizeof(written.access_jwt), "NOTKEPT");
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(stored_version(path) == 2);
+   CHECK(!file_contains(path, "REFRESH-ONE"));
+   CHECK(!file_contains(path, "DPOPPRIVATEKEYMATERIAL"));
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(read.kind == COBALT_SESSION_OAUTH);
+   CHECK_STR(read.service, written.service);
+   CHECK_STR(read.handle, written.handle);
+   CHECK_STR(read.did, written.did);
+   CHECK_STR(read.issuer, written.issuer);
+   CHECK_STR(read.refresh_jwt, "REFRESH-ONE");
+   CHECK_STR(read.dpop_key, written.dpop_key);
+   CHECK_STR(read.access_jwt, "");
+
+   /* Too long for its field, or not enough to resume: refused, never clipped,
+    * and what was saved stays. */
+   cobalt_stored_session bad;
+   fill_oauth_session(&bad, "REFRESH-BAD");
+   memset(bad.dpop_key, 'k', sizeof(bad.dpop_key));
+   CHECK(!cobalt_session_store_save(&bad));
+   fill_oauth_session(&bad, "REFRESH-BAD");
+   bad.dpop_key[0] = '\0';
+   CHECK(!cobalt_session_store_save(&bad));
+   fill_oauth_session(&bad, "");
+   CHECK(!cobalt_session_store_save(&bad));
+   CHECK(cobalt_session_store_load(&read));
+   CHECK_STR(read.refresh_jwt, "REFRESH-ONE");
+
+   /* Stopped between removing session.dat and renaming: the new token is the
+    * one that still works, and it is not lost. */
+   fill_oauth_session(&written, "REFRESH-TWO");
+   cobalt_session_store_set_rename_for_test(rename_fails);
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(file_size(path) < 0);
+   CHECK(file_size(tmp) > 0);
+   CHECK(cobalt_session_store_exists());
+   /* That file is the only copy, so another save leaves it alone. */
+   cobalt_stored_session third;
+   fill_oauth_session(&third, "REFRESH-THREE");
+   CHECK(!cobalt_session_store_save(&third));
+   CHECK(cobalt_session_store_load(&read));
+   CHECK_STR(read.refresh_jwt, "REFRESH-TWO");
+   cobalt_session_store_set_rename_for_test(NULL);
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(file_size(path) > 0);
+   CHECK(file_size(tmp) < 0);
+
+   /* A half-written temporary file is not a session. */
+   FILE *f = fopen(tmp, "wb");
+   CHECK(f != NULL);
+   if (f) {
+      fputs("COBALTSN half", f);
+      fclose(f);
+   }
+   CHECK(cobalt_session_store_load(&read));
+   CHECK_STR(read.refresh_jwt, "REFRESH-TWO");
+
+   /* Sign-out takes the temporary file too. */
+   CHECK(cobalt_session_store_clear());
+   CHECK(file_size(path) < 0);
+   CHECK(file_size(tmp) < 0);
+   CHECK(!cobalt_session_store_exists());
+
+   memset(&written, 0, sizeof(written));
+   memset(&read, 0, sizeof(read));
+}
+
+static void
+test_signin_oauth_handle(void)
+{
+   begin("console OAuth takes a handle, and asks for narrow scopes");
+   const char *why = NULL;
+   CHECK_STR(cobalt_signin_handle("someone.bsky.social", &why), "someone.bsky.social");
+   CHECK(why == NULL);
+   CHECK_STR(cobalt_signin_handle("@someone.test", &why), "someone.test");
+   CHECK(cobalt_signin_handle("did:plc:abc", &why) == NULL);
+   CHECK(why && strstr(why, "DID"));
+   CHECK(cobalt_signin_handle("me@example.com", &why) == NULL);
+   CHECK(why && strstr(why, "email"));
+   CHECK(cobalt_signin_handle("", &why) == NULL);
+   CHECK(cobalt_signin_handle(NULL, NULL) == NULL);
+
+   const char *scope = cobalt_oauth_scope();
+   CHECK(strncmp(scope, "atproto ", 8) == 0);
+   CHECK(strstr(scope, " blob:image/*") != NULL);
+   CHECK(strstr(scope, " repo:app.bsky.feed.post") != NULL);
+   CHECK(strstr(scope, "transition:") == NULL);
+   CHECK(strchr(scope, '#') == NULL);
 }
 
 /* --- keyboard --- */
@@ -4999,6 +5150,8 @@ main(int argc, char **argv)
    test_session_store_clear(root);
    test_session_store_rejects_damage(root);
    test_session_store_needs_entropy();
+   test_session_store_oauth(root);
+   test_signin_oauth_handle();
    test_userdata(root);
    test_memreport();
    test_keyboard_typing();

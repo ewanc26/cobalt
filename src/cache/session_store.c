@@ -11,6 +11,7 @@
 #include <string.h>
 
 #define SESSION_FILE "session.dat"
+#define SESSION_TMP_FILE SESSION_FILE ".tmp"
 #define DEVICE_KEY_FILE "device.key"
 
 #define DEVICE_KEY_SIZE 32   /* AES-256 */
@@ -19,7 +20,10 @@
 /* File header: magic, version, reserved, nonce. */
 #define FILE_MAGIC   "COBALTSN"
 #define FILE_MAGIC_LEN 8
+/* Version 1 is app-password and node sessions, still written as such so an
+ * older Cobalt keeps reading them. Version 2 is an OAuth session. */
 #define FILE_VERSION 1
+#define FILE_VERSION_OAUTH 2
 #define HEADER_SIZE  (FILE_MAGIC_LEN + 1 + 7 + NONCE_SIZE)
 
 /*
@@ -229,9 +233,17 @@ encode_payload(const cobalt_stored_session *s, unsigned char *buf, size_t cap,
 
    if (!append_field(buf, cap, &len, s->service) ||
        !append_field(buf, cap, &len, s->handle) ||
-       !append_field(buf, cap, &len, s->did) ||
-       !append_field(buf, cap, &len, s->access_jwt) ||
-       !append_field(buf, cap, &len, s->refresh_jwt)) {
+       !append_field(buf, cap, &len, s->did)) {
+      return false;
+   }
+   if (s->kind == COBALT_SESSION_OAUTH) {
+      if (!append_field(buf, cap, &len, s->issuer) ||
+          !append_field(buf, cap, &len, s->refresh_jwt) ||
+          !append_field(buf, cap, &len, s->dpop_key)) {
+         return false;
+      }
+   } else if (!append_field(buf, cap, &len, s->access_jwt) ||
+              !append_field(buf, cap, &len, s->refresh_jwt)) {
       return false;
    }
 
@@ -246,7 +258,8 @@ encode_payload(const cobalt_stored_session *s, unsigned char *buf, size_t cap,
 }
 
 static bool
-decode_payload(const unsigned char *buf, size_t len, cobalt_stored_session *out)
+decode_payload(const unsigned char *buf, size_t len, unsigned version,
+               cobalt_stored_session *out)
 {
    if (len < 8 || get_u32(buf) != PAYLOAD_MAGIC) {
       return false;
@@ -258,12 +271,29 @@ decode_payload(const unsigned char *buf, size_t len, cobalt_stored_session *out)
    }
 
    size_t pos = 4;
-   return read_field(buf, body, &pos, out->service, sizeof(out->service)) &&
-          read_field(buf, body, &pos, out->handle, sizeof(out->handle)) &&
-          read_field(buf, body, &pos, out->did, sizeof(out->did)) &&
-          read_field(buf, body, &pos, out->access_jwt, sizeof(out->access_jwt)) &&
+   if (!read_field(buf, body, &pos, out->service, sizeof(out->service)) ||
+       !read_field(buf, body, &pos, out->handle, sizeof(out->handle)) ||
+       !read_field(buf, body, &pos, out->did, sizeof(out->did))) {
+      return false;
+   }
+   if (version == FILE_VERSION_OAUTH) {
+      out->kind = COBALT_SESSION_OAUTH;
+      return read_field(buf, body, &pos, out->issuer, sizeof(out->issuer)) &&
+             read_field(buf, body, &pos, out->refresh_jwt, sizeof(out->refresh_jwt)) &&
+             read_field(buf, body, &pos, out->dpop_key, sizeof(out->dpop_key)) &&
+             pos == body;
+   }
+   return read_field(buf, body, &pos, out->access_jwt, sizeof(out->access_jwt)) &&
           read_field(buf, body, &pos, out->refresh_jwt, sizeof(out->refresh_jwt)) &&
           pos == body;
+}
+
+static int (*rename_fn)(const char *, const char *) = rename;
+
+void
+cobalt_session_store_set_rename_for_test(int (*fn)(const char *, const char *))
+{
+   rename_fn = fn ? fn : rename;
 }
 
 /* CTR is its own inverse, so one routine serves save and load. */
@@ -297,6 +327,132 @@ crypt_in_place(const unsigned char key[DEVICE_KEY_SIZE],
    return true;
 }
 
+static bool
+terminated(const char *value, size_t size)
+{
+   return memchr(value, '\0', size) != NULL;
+}
+
+static bool
+fields_fit(const cobalt_stored_session *s)
+{
+   if (!terminated(s->service, sizeof(s->service)) ||
+       !terminated(s->handle, sizeof(s->handle)) ||
+       !terminated(s->did, sizeof(s->did)) ||
+       !terminated(s->access_jwt, sizeof(s->access_jwt)) ||
+       !terminated(s->refresh_jwt, sizeof(s->refresh_jwt)) ||
+       !terminated(s->issuer, sizeof(s->issuer)) ||
+       !terminated(s->dpop_key, sizeof(s->dpop_key))) {
+      return false;
+   }
+   return s->kind != COBALT_SESSION_OAUTH ||
+          (s->did[0] && s->issuer[0] && s->refresh_jwt[0] && s->dpop_key[0]);
+}
+
+/* Decode one file. `out` is zeroed first and left zeroed on failure. */
+static bool
+read_session_file(const char *path, cobalt_stored_session *out)
+{
+   memset(out, 0, sizeof(*out));
+
+   FILE *f = fopen(path, "rb");
+   if (!f) {
+      return false; /* No stored session is the normal first-run case. */
+   }
+
+   unsigned char header[HEADER_SIZE];
+   unsigned char payload[PAYLOAD_MAX];
+   bool ok = false;
+   size_t payload_len = 0;
+
+   if (fread(header, 1, sizeof(header), f) != sizeof(header)) {
+      COBALT_LOGW("session store: %s is truncated", path);
+      fclose(f);
+      goto done;
+   }
+
+   if (memcmp(header, FILE_MAGIC, FILE_MAGIC_LEN) != 0) {
+      COBALT_LOGW("session store: %s is not a session file", path);
+      fclose(f);
+      goto done;
+   }
+
+   const unsigned version = header[FILE_MAGIC_LEN];
+   if (version != FILE_VERSION && version != FILE_VERSION_OAUTH) {
+      COBALT_LOGW("session store: %s is unknown format version %u — sign in "
+                  "again", path, version);
+      fclose(f);
+      goto done;
+   }
+
+   payload_len = fread(payload, 1, sizeof(payload), f);
+   fclose(f);
+
+   if (payload_len < 8) {
+      COBALT_LOGW("session store: %s has no payload", path);
+      goto done;
+   }
+
+   unsigned char key[DEVICE_KEY_SIZE];
+   if (!device_key(key)) {
+      goto done;
+   }
+
+   ok = crypt_in_place(key, header + FILE_MAGIC_LEN + 8, payload, payload_len);
+   wipe(key, sizeof(key));
+   if (!ok) {
+      goto done;
+   }
+
+   ok = decode_payload(payload, payload_len, version, out);
+   if (!ok) {
+      /* Either the file is corrupt or device.key is not the one it was written
+       * under — from here the two are indistinguishable, and the remedy is the
+       * same either way. */
+      COBALT_LOGW("session store: %s did not decode — signing in again is needed",
+                  path);
+      memset(out, 0, sizeof(*out));
+      goto done;
+   }
+
+done:
+   wipe(payload, sizeof(payload));
+   return ok;
+}
+
+/*
+ * A temporary file that decodes completely was written after session.dat and
+ * not yet swapped in: take it. A partial one fails its checksum and is left for
+ * the next save to overwrite.
+ */
+static bool
+recover_interrupted_swap(void)
+{
+   char path[COBALT_PATH_MAX];
+   char tmp[COBALT_PATH_MAX];
+   if (!cobalt_user_path(path, sizeof(path), SESSION_FILE) ||
+       !cobalt_user_path(tmp, sizeof(tmp), SESSION_TMP_FILE)) {
+      return true;
+   }
+   FILE *f = fopen(tmp, "rb");
+   if (!f) {
+      return true;
+   }
+   fclose(f);
+
+   cobalt_stored_session probe;
+   const bool complete = read_session_file(tmp, &probe);
+   wipe(&probe, sizeof(probe));
+   if (complete) {
+      remove(path);
+      if (rename_fn(tmp, path) != 0) {
+         COBALT_LOGW("session store: could not finish an interrupted save");
+         return false;
+      }
+   }
+   return true;
+}
+
 /* --- public API --- */
 
 bool
@@ -306,10 +462,21 @@ cobalt_session_store_save(const cobalt_stored_session *session)
       return false;
    }
 
+   if (!fields_fit(session)) {
+      COBALT_LOGE("session store: refusing to save an incomplete or oversized session");
+      return false;
+   }
+
    char path[COBALT_PATH_MAX];
    char tmp[COBALT_PATH_MAX];
    if (!data_file(path, sizeof(path), SESSION_FILE) ||
-       !data_file(tmp, sizeof(tmp), SESSION_FILE ".tmp")) {
+       !data_file(tmp, sizeof(tmp), SESSION_TMP_FILE)) {
+      return false;
+   }
+
+   /* If the last swap was interrupted, the temporary file is the only good copy:
+    * finish that before opening it for writing, or leave it alone. */
+   if (!recover_interrupted_swap()) {
       return false;
    }
 
@@ -329,7 +496,8 @@ cobalt_session_store_save(const cobalt_stored_session *session)
    unsigned char header[HEADER_SIZE];
    memset(header, 0, sizeof(header));
    memcpy(header, FILE_MAGIC, FILE_MAGIC_LEN);
-   header[FILE_MAGIC_LEN] = FILE_VERSION;
+   header[FILE_MAGIC_LEN] =
+      session->kind == COBALT_SESSION_OAUTH ? FILE_VERSION_OAUTH : FILE_VERSION;
 
    ok = random_bytes(header + FILE_MAGIC_LEN + 8, NONCE_SIZE, "cobalt.session.nonce");
    if (!ok) {
@@ -365,11 +533,11 @@ cobalt_session_store_save(const cobalt_stored_session *session)
    /* rename() will not clobber an existing file on every libc, and does not on
     * the Wii U's FAT devoptab, so clear the way first. */
    remove(path);
-   if (rename(tmp, path) != 0) {
-      COBALT_LOGE("session store: failed to rename %s -> %s", tmp, path);
-      remove(tmp);
-      ok = false;
-      goto done;
+   if (rename_fn(tmp, path) != 0) {
+      /* The session is on the card all the same: the next load takes the
+       * temporary file. Calling this a failure would have the caller discard
+       * or revoke what that load then resumes. */
+      COBALT_LOGW("session store: failed to rename %s -> %s", tmp, path);
    }
 
    COBALT_LOGI("session store: saved credentials for %s", session->handle);
@@ -388,75 +556,22 @@ cobalt_session_store_load(cobalt_stored_session *out)
    }
    memset(out, 0, sizeof(*out));
 
+   recover_interrupted_swap();
+
    char path[COBALT_PATH_MAX];
-   if (!data_file(path, sizeof(path), SESSION_FILE)) {
+   char tmp[COBALT_PATH_MAX];
+   if (!data_file(path, sizeof(path), SESSION_FILE) ||
+       !data_file(tmp, sizeof(tmp), SESSION_TMP_FILE)) {
       return false;
    }
-
-   FILE *f = fopen(path, "rb");
-   if (!f) {
-      return false; /* No stored session is the normal first-run case. */
-   }
-
-   unsigned char header[HEADER_SIZE];
-   unsigned char payload[PAYLOAD_MAX];
-   bool ok = false;
-   size_t payload_len = 0;
-
-   if (fread(header, 1, sizeof(header), f) != sizeof(header)) {
-      COBALT_LOGW("session store: %s is truncated", path);
-      fclose(f);
-      goto done;
-   }
-
-   if (memcmp(header, FILE_MAGIC, FILE_MAGIC_LEN) != 0) {
-      COBALT_LOGW("session store: %s is not a session file", path);
-      fclose(f);
-      goto done;
-   }
-
-   if (header[FILE_MAGIC_LEN] != FILE_VERSION) {
-      COBALT_LOGW("session store: %s is format version %u, expected %u — "
-                  "sign in again", path, (unsigned) header[FILE_MAGIC_LEN],
-                  (unsigned) FILE_VERSION);
-      fclose(f);
-      goto done;
-   }
-
-   payload_len = fread(payload, 1, sizeof(payload), f);
-   fclose(f);
-
-   if (payload_len < 8) {
-      COBALT_LOGW("session store: %s has no payload", path);
-      goto done;
-   }
-
-   unsigned char key[DEVICE_KEY_SIZE];
-   if (!device_key(key)) {
-      goto done;
-   }
-
-   ok = crypt_in_place(key, header + FILE_MAGIC_LEN + 8, payload, payload_len);
-   wipe(key, sizeof(key));
+   bool ok = read_session_file(path, out);
    if (!ok) {
-      goto done;
+      /* The swap could not be finished, but the copy is still readable. */
+      ok = read_session_file(tmp, out);
    }
-
-   ok = decode_payload(payload, payload_len, out);
-   if (!ok) {
-      /* Either the file is corrupt or device.key is not the one it was written
-       * under — from here the two are indistinguishable, and the remedy is the
-       * same either way. */
-      COBALT_LOGW("session store: %s did not decode — signing in again is needed",
-                  path);
-      memset(out, 0, sizeof(*out));
-      goto done;
+   if (ok) {
+      COBALT_LOGI("session store: loaded credentials for %s", out->handle);
    }
-
-   COBALT_LOGI("session store: loaded credentials for %s", out->handle);
-
-done:
-   wipe(payload, sizeof(payload));
    return ok;
 }
 
@@ -471,6 +586,9 @@ cobalt_session_store_exists(void)
    }
 
    FILE *f = fopen(path, "rb");
+   if (!f && cobalt_user_path(path, sizeof(path), SESSION_TMP_FILE)) {
+      f = fopen(path, "rb");
+   }
    if (!f) {
       return false;
    }
@@ -531,6 +649,8 @@ cobalt_session_store_clear(void)
 
    /* Order matters only for the log message; both are gone either way. */
    bool ok = shred(session_path);
+   char tmp_path[COBALT_PATH_MAX];
+   ok = data_file(tmp_path, sizeof(tmp_path), SESSION_TMP_FILE) && shred(tmp_path) && ok;
    ok = shred(key_path) && ok;
 
    /* An older build's copy that is still waiting to be adopted would be moved
