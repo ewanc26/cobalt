@@ -24,3 +24,8 @@ be added.
 The `rpc` entries name each method, which makes the list long. Adding a feature
 that calls a new one means adding it here, in the code and in the metadata.
 Existing sign-ins will not have it until the user signs in again.
+
+The relay, callback page and client metadata are drafted in
+[murmur#46](https://github.com/ewanc26/murmur/pull/46) and are not deployed.
+That draft notes that the protocol limits an untrusted public client's session
+to two weeks, so expect to approve the console again at least that often.
