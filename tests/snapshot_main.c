@@ -640,7 +640,7 @@ shot_end(void *pending)
 }
 
 static const cobalt_oauth_ops SHOT_OPS = {
-   NULL, shot_begin, shot_poll, shot_typed, NULL, shot_end, NULL, NULL,
+   NULL, shot_begin, shot_poll, shot_typed, NULL, shot_end, NULL, NULL, NULL,
 };
 
 static void

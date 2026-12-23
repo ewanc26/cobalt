@@ -1727,6 +1727,7 @@ test_feeds(void)
 static struct {
    char pds[64];
    SDL_atomic_t approve, polls, ends, attaches, revokes;
+   SDL_atomic_t detaches;
    cobalt_oauth_status poll_status, attach_status, revoke_status;
    char revoked_token[COBALT_JWT_MAX];
    bool saved_at_revoke;
@@ -1832,9 +1833,16 @@ mock_revoke(void *ctx, const cobalt_stored_session *s)
    return mock.revoke_status;
 }
 
+static void
+mock_detach(void *ctx)
+{
+   (void) ctx;
+   SDL_AtomicAdd(&mock.detaches, 1);
+}
+
 static const cobalt_oauth_ops MOCK_OPS = {
    NULL, mock_begin, mock_poll, mock_typed, mock_complete, mock_end,
-   mock_attach, mock_revoke,
+   mock_attach, mock_revoke, mock_detach,
 };
 
 static bool
@@ -1930,6 +1938,8 @@ test_console_oauth(const char *svc)
    CHECK(cobalt_session_begin_resume());
    CHECK(wait_job(&r) && !r.ok);
    CHECK(stored_is(COBALT_SESSION_OAUTH, "rotated-2"));
+   /* Each attached agent freed was detached; the failed attach was not. */
+   CHECK(SDL_AtomicGet(&mock.detaches) == 2);
 
    /* A build without the core leaves it alone. */
    cobalt_oauth_set_ops(NULL);
