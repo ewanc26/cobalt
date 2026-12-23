@@ -598,6 +598,8 @@ press_n(cobalt_button btn, int n)
 
 /* A console-OAuth request that is never answered, to draw the waiting screen
  * with a URL as long as a real pushed request's. */
+static bool g_shot_long_url; /* one too long for a QR code */
+
 static cobalt_oauth_status
 shot_begin(void *ctx, const char *handle, const char *scope,
            cobalt_oauth_prompt *prompt, void **pending)
@@ -607,6 +609,11 @@ shot_begin(void *ctx, const char *handle, const char *scope,
             "https://bsky.social/oauth/authorize?client_id=https%%3A%%2F%%2Fcroft.click"
             "%%2Foauth%%2Fcobalt%%2Fclient-metadata.json&request_uri=urn%%3Aietf%%3A"
             "params%%3Aoauth%%3Arequest_uri%%3Areq-0123456789abcdef0123456789abcdef");
+   if (g_shot_long_url) {
+      const size_t used = strlen(prompt->url);
+      memset(prompt->url + used, 'a', sizeof prompt->url - used - 1);
+      prompt->url[sizeof prompt->url - 1] = '\0';
+   }
    snprintf(prompt->code, sizeof prompt->code, "D21F-0EDF");
    *pending = prompt;
    return COBALT_OAUTH_OK;
@@ -660,6 +667,21 @@ shoot_oauth_signin(void)
    cobalt_session_cancel_sign_in();
    WAIT_UNTIL(!cobalt_session_busy(), 5000);
    settle(3);
+   /* The longest URL Cobalt holds has no QR code, and is spelled out. */
+   g_shot_long_url = true;
+   g_app->screen = COBALT_SCREEN_SIGN_IN;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.test"));
+   WAIT_UNTIL(cobalt_session_pair_url()[0] != '\0', 5000);
+   settle(3);
+   CHECK(g_app->signin.qr_size == 0);
+   shoot("signin-oauth-long-url");
+   CHECK(cobalt_session_submit_code("nope"));
+   WAIT_UNTIL(cobalt_session_code_note()[0] != '\0', 5000);
+   shoot("signin-oauth-long-url-note");
+   cobalt_session_cancel_sign_in();
+   WAIT_UNTIL(!cobalt_session_busy(), 5000);
+   settle(3);
+   g_shot_long_url = false;
    cobalt_oauth_set_ops(NULL);
    g_app->screen = COBALT_SCREEN_HOME;
    settle(3);

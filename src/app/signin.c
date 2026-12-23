@@ -419,7 +419,14 @@ draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
    const bool direct = cobalt_session_code_entry();
    const char *url = cobalt_session_pair_url();
 
-   cobalt_draw_page_title(r, "Scan to sign in", "Approve on your phone or computer");
+   if (url[0]) {
+      encode_url(s, url);
+   }
+   /* A URL past the encoder's limit has no code to scan, only the link. */
+   const bool no_qr = url[0] && s->qr_size == 0;
+   cobalt_draw_page_title(r, no_qr ? "Open the link to sign in" : "Scan to sign in",
+                          no_qr ? "The link is too long for a QR code"
+                                : "Approve on your phone or computer");
 
    const int top = cobalt_content_top(r);
    const int button_h = m->font_body * 2;
@@ -428,7 +435,6 @@ draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
 
    int text_x = m->pad_edge;
    if (url[0]) {
-      encode_url(s, url);
       const int px = cobalt_qr_module_px(s->qr_size, room, 10);
       if (px > 0) {
          cobalt_qr_draw(r, s->qr, s->qr_size, px, m->pad_edge, top);
@@ -445,14 +451,21 @@ draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
    } else {
       const char *fallback = cobalt_session_pair_short_url();
       const char *code = cobalt_session_pair_code();
-      cobalt_draw_text(r, COBALT_FONT_CAPTION, "Or open:", text_x, y,
-                       COBALT_COLOUR_TEXT_DIM);
+      /* A link too long for a QR code fills the screen, so there a note takes
+       * this line instead of going under the others. */
+      const char *note = cobalt_session_code_note();
+      const bool note_above = no_qr && note[0];
+      cobalt_draw_text_fitted(r, COBALT_FONT_CAPTION,
+                              note_above ? note : no_qr ? "Open:" : "Or open:",
+                              text_x, y, text_w,
+                              note_above ? COBALT_COLOUR_ERROR : COBALT_COLOUR_TEXT_DIM);
       y += line;
       /* The full authorisation URL is long; it is only spelled out when the
        * server gave nothing shorter. */
       const char *spelled = fallback[0] ? fallback : url;
       y += cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, spelled, text_x, y,
-                                    text_w, 5, COBALT_COLOUR_TEXT) + m->gap;
+                                    text_w, no_qr ? 8 : 5,
+                                    COBALT_COLOUR_TEXT) + m->gap;
       if (code[0]) {
          char shown[COBALT_OAUTH_CODE_MAX + 16];
          snprintf(shown, sizeof(shown), direct ? "Match code: %s" : "Code: %s", code);
@@ -468,8 +481,7 @@ draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
       cobalt_draw_text(r, COBALT_FONT_CAPTION, "Waiting for approval...", text_x, y,
                        COBALT_COLOUR_TEXT_DIM);
       y += line;
-      const char *note = cobalt_session_code_note();
-      if (note[0]) {
+      if (note[0] && !note_above) {
          cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, note, text_x, y, text_w, 2,
                                   COBALT_COLOUR_ERROR);
       }
