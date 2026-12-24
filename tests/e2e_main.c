@@ -1813,7 +1813,8 @@ mock_attach(void *ctx, void *agent, const cobalt_stored_session *s,
       return mock.attach_status;
    }
    /* The first use rotates the token, saved before anything uses it. */
-   cobalt_stored_session next = *s;
+   static cobalt_stored_session next;
+   next = *s;
    snprintf(next.session_json, sizeof next.session_json, "rotated-%d", n);
    if (!persist(&next, userdata)) {
       return COBALT_OAUTH_FAILED;

@@ -68,7 +68,10 @@ typedef struct {
 /*
  * Save a session, returning false if it did not reach the card. The session's
  * session_json is the implementation's own serialisation, stored as it comes;
- * one longer than the field must be refused, never cut. A refresh token
+ * one longer than the field must be refused, never cut, and one that lacks the
+ * refresh token or DPoP key must not be handed over, since Cobalt cannot look
+ * inside. An implementation that cannot hand over a session the server has
+ * already issued revokes it before reporting failure. A refresh token
  * works once, so an implementation must call this with each new one BEFORE
  * using anything issued alongside it, and must not use them if it returns
  * false.

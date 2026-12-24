@@ -432,6 +432,7 @@ copy_session_file(const char *from, const char *to)
    fclose(in);
    FILE *out = fopen(to, "wb");
    if (!out) {
+      wipe(bytes, sizeof(bytes));
       return false;
    }
    bool ok = fwrite(bytes, 1, n, out) == n;

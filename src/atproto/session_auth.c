@@ -670,7 +670,7 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
       return;
    }
 
-   /* Wolfram deep-copies this, so the stack copy can be wiped straight after. */
+   /* Wolfram deep-copies this, so the stored copy can be wiped straight after. */
    wf_status status;
    if (stored.refresh_jwt[0] == '\0') {
       COBALT_LOGI("session: resuming OAuth-node session for %s at %s",
