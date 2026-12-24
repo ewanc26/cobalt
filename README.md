@@ -216,7 +216,7 @@ gets back is stored the same way.
 **Anyone who has your SD card has your session.** The session file is encrypted
 so that tokens are not sitting there as readable text, but the key is on the
 same card, and the Wii U offers homebrew nowhere safer to put it. The same will
-be true of the refresh token and DPoP private key of an OAuth sign-in on the
+be true of the access and refresh tokens and DPoP private key of an OAuth sign-in on the
 console. If a card is lost, revoke the app password, or remove the connected app,
 from your account settings.
 

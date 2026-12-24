@@ -1792,8 +1792,7 @@ mock_complete(void *pending, const cobalt_oauth_callback *cb, cobalt_stored_sess
    snprintf(s->handle, sizeof s->handle, "ewancroft.uk");
    snprintf(s->did, sizeof s->did, "did:plc:abcdefghijklmnopqrstuvwx");
    snprintf(s->issuer, sizeof s->issuer, "https://auth.example.com");
-   snprintf(s->refresh_jwt, sizeof s->refresh_jwt, "%s", mock.token);
-   snprintf(s->dpop_key, sizeof s->dpop_key, "key");
+   snprintf(s->session_json, sizeof s->session_json, "%s", mock.token);
    return COBALT_OAUTH_OK;
 }
 
@@ -1815,7 +1814,7 @@ mock_attach(void *ctx, void *agent, const cobalt_stored_session *s,
    }
    /* The first use rotates the token, saved before anything uses it. */
    cobalt_stored_session next = *s;
-   snprintf(next.refresh_jwt, sizeof next.refresh_jwt, "rotated-%d", n);
+   snprintf(next.session_json, sizeof next.session_json, "rotated-%d", n);
    if (!persist(&next, userdata)) {
       return COBALT_OAUTH_FAILED;
    }
@@ -1828,7 +1827,8 @@ mock_revoke(void *ctx, const cobalt_stored_session *s)
 {
    (void) ctx;
    SDL_AtomicAdd(&mock.revokes, 1);
-   snprintf(mock.revoked_token, sizeof mock.revoked_token, "%s", s->refresh_jwt);
+   snprintf(mock.revoked_token, sizeof mock.revoked_token, "%.*s",
+            (int) sizeof mock.revoked_token - 1, s->session_json);
    mock.saved_at_revoke = cobalt_session_store_exists();
    return mock.revoke_status;
 }
@@ -1860,7 +1860,7 @@ stored_is(cobalt_session_kind kind, const char *refresh)
 {
    cobalt_stored_session s;
    return cobalt_session_store_load(&s) && s.kind == kind &&
-          (!refresh || strcmp(s.refresh_jwt, refresh) == 0);
+          (!refresh || strcmp(kind == COBALT_SESSION_OAUTH ? s.session_json : s.refresh_jwt, refresh) == 0);
 }
 
 static void

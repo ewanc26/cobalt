@@ -11,7 +11,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 - While a sign-in through an OAuth node waits for you, the TV and GamePad show a QR code to scan along with the link and code, and B (or Cancel) stops waiting. ([#335](https://github.com/ewanc26/cobalt/issues/335))
 
-- Groundwork for OAuth on the console itself: the handle-only flow, the waiting screen with typed-code fallback, storage for its refresh token and DPoP key, revocation on sign-out and the scope list. It does not work yet and is not offered: no build includes the protocol code. ([#335](https://github.com/ewanc26/cobalt/issues/335))
+- Groundwork for OAuth on the console itself: the handle-only flow, the waiting screen with typed-code fallback, storage for its session, revocation on sign-out and the scope list. It does not work yet and is not offered: no build includes the protocol code. ([#335](https://github.com/ewanc26/cobalt/issues/335))
 
 - Each Wii U user now has their own sign-in, settings, drafts, queued posts and post language. The first user to start this version takes over what was saved before, so nobody is signed out. If Cobalt cannot tell which user is playing, it says so and saves nothing personal. The entropy seed is still shared by the console. ([#334](https://github.com/ewanc26/cobalt/pull/334))
 

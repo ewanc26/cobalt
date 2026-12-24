@@ -470,8 +470,8 @@ fill_oauth_session(cobalt_stored_session *s, const char *refresh)
    snprintf(s->handle, sizeof(s->handle), "someone.bsky.social");
    snprintf(s->did, sizeof(s->did), "did:plc:abcdefghijklmnopqrstuvwx");
    snprintf(s->issuer, sizeof(s->issuer), "https://auth.example.com");
-   snprintf(s->refresh_jwt, sizeof(s->refresh_jwt), "%s", refresh);
-   snprintf(s->dpop_key, sizeof(s->dpop_key), "DPOPPRIVATEKEYMATERIAL");
+   snprintf(s->session_json, sizeof(s->session_json),
+            "{\"refresh_token\":\"%s\",\"dpop_key\":\"DPOPPRIVATEKEYMATERIAL\"}", refresh);
 }
 
 /* The format version byte, after the eight of magic. */
@@ -514,7 +514,7 @@ test_session_store_oauth(const char *root)
    cobalt_stored_session read;
    CHECK(cobalt_session_store_load(&read));
    CHECK(read.kind == COBALT_SESSION_LEGACY);
-   CHECK_STR(read.dpop_key, "");
+   CHECK_STR(read.session_json, "");
 
    cobalt_stored_session written;
    fill_oauth_session(&written, "REFRESH-ONE");
@@ -529,23 +529,38 @@ test_session_store_oauth(const char *root)
    CHECK_STR(read.handle, written.handle);
    CHECK_STR(read.did, written.did);
    CHECK_STR(read.issuer, written.issuer);
-   CHECK_STR(read.refresh_jwt, "REFRESH-ONE");
-   CHECK_STR(read.dpop_key, written.dpop_key);
+   CHECK_STR(read.session_json, written.session_json);
+   CHECK_STR(read.refresh_jwt, "");
    CHECK_STR(read.access_jwt, "");
+
+   /* The longest session the field holds comes back whole. */
+   static cobalt_stored_session big;
+   fill_oauth_session(&big, "REFRESH-BIG");
+   memset(big.session_json, 'j', sizeof(big.session_json) - 1);
+   big.session_json[sizeof(big.session_json) - 1] = '\0';
+   CHECK(cobalt_session_store_save(&big));
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(strlen(read.session_json) == COBALT_SESSION_JSON_MAX - 1);
+   CHECK(strcmp(read.session_json, big.session_json) == 0);
+   /* A file cut short is not a session. */
+   CHECK(truncate(path, file_size(path) - 1) == 0);
+   CHECK(!cobalt_session_store_load(&read));
+   CHECK(cobalt_session_store_save(&written));
 
    /* Too long for its field, or not enough to resume: refused, never clipped,
     * and what was saved stays. */
-   cobalt_stored_session bad;
+   static cobalt_stored_session bad;
    fill_oauth_session(&bad, "REFRESH-BAD");
-   memset(bad.dpop_key, 'k', sizeof(bad.dpop_key));
+   memset(bad.session_json, 'k', sizeof(bad.session_json));
    CHECK(!cobalt_session_store_save(&bad));
    fill_oauth_session(&bad, "REFRESH-BAD");
-   bad.dpop_key[0] = '\0';
+   bad.session_json[0] = '\0';
    CHECK(!cobalt_session_store_save(&bad));
-   fill_oauth_session(&bad, "");
+   fill_oauth_session(&bad, "REFRESH-BAD");
+   bad.issuer[0] = '\0';
    CHECK(!cobalt_session_store_save(&bad));
    CHECK(cobalt_session_store_load(&read));
-   CHECK_STR(read.refresh_jwt, "REFRESH-ONE");
+   CHECK(strstr(read.session_json, "REFRESH-ONE") != NULL);
 
    /* A card that will not rename is written to directly instead. */
    fill_oauth_session(&written, "REFRESH-TWO");
@@ -556,7 +571,7 @@ test_session_store_oauth(const char *root)
    fill_oauth_session(&written, "REFRESH-THREE");
    CHECK(cobalt_session_store_save(&written));
    CHECK(cobalt_session_store_load(&read));
-   CHECK_STR(read.refresh_jwt, "REFRESH-THREE");
+   CHECK(strstr(read.session_json, "REFRESH-THREE") != NULL);
 
    /* session.dat that can be neither replaced nor written: the temporary file
     * holds the session, is what loads, and is not written over. */
@@ -573,7 +588,7 @@ test_session_store_oauth(const char *root)
    fill_oauth_session(&written, "REFRESH-FIVE");
    CHECK(!cobalt_session_store_save(&written));
    CHECK(cobalt_session_store_load(&read));
-   CHECK_STR(read.refresh_jwt, "REFRESH-FOUR");
+   CHECK(strstr(read.session_json, "REFRESH-FOUR") != NULL);
    CHECK(remove(inside) == 0);
    CHECK(rmdir(path) == 0);
    cobalt_session_store_set_rename_for_test(NULL);
@@ -591,7 +606,7 @@ test_session_store_oauth(const char *root)
    CHECK(rename(path, tmp) == 0);
    CHECK(rename(older, path) == 0);
    CHECK(cobalt_session_store_load(&read));
-   CHECK_STR(read.refresh_jwt, "REFRESH-TWO");
+   CHECK(strstr(read.session_json, "REFRESH-TWO") != NULL);
 
    /* A half-written temporary file is not a session. */
    FILE *f = fopen(tmp, "wb");
@@ -601,7 +616,7 @@ test_session_store_oauth(const char *root)
       fclose(f);
    }
    CHECK(cobalt_session_store_load(&read));
-   CHECK_STR(read.refresh_jwt, "REFRESH-TWO");
+   CHECK(strstr(read.session_json, "REFRESH-TWO") != NULL);
 
    /* Sign-out takes the temporary file too. */
    CHECK(cobalt_session_store_clear());

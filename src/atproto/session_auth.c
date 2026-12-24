@@ -188,7 +188,7 @@ cobalt_session_run_login(const cobalt_job_input *in, cobalt_job_result *r, cobal
 
    /* A console OAuth session being replaced is revoked, but only once its
     * replacement is safely on the card. */
-   replaced_session replaced;
+   static replaced_session replaced;
    load_replaced(&replaced);
    const bool saved = cobalt_session_publish();
    if (!saved) {
@@ -349,7 +349,7 @@ cobalt_session_run_oauth(const cobalt_job_input *in, cobalt_job_result *r, cobal
       cobalt_session_set_message(r, "The OAuth node returned an unusable session.");
       return;
    }
-   replaced_session replaced;
+   static replaced_session replaced;
    load_replaced(&replaced);
    const bool saved = cobalt_session_publish();
    *state = COBALT_AUTH_SIGNED_IN;
@@ -465,7 +465,8 @@ static bool
 persist_oauth(const cobalt_stored_session *session, void *userdata)
 {
    (void) userdata;
-   cobalt_stored_session copy = *session;
+   static cobalt_stored_session copy;
+   copy = *session;
    copy.kind = COBALT_SESSION_OAUTH;
    const bool saved = cobalt_session_store_save(&copy);
    memset(&copy, 0, sizeof(copy));
@@ -527,7 +528,7 @@ cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r
    SDL_UnlockMutex(g_session.lock);
 
    cobalt_oauth_callback callback;
-   cobalt_stored_session session;
+   static cobalt_stored_session session;
    memset(&callback, 0, sizeof(callback));
    memset(&session, 0, sizeof(session));
    st = await_callback(ops, pending, &callback);
@@ -561,7 +562,7 @@ cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r
 
    /* Saved before it is used: its refresh token works once. The one it
     * replaces is revoked only after that. */
-   replaced_session replaced;
+   static replaced_session replaced;
    load_replaced(&replaced);
    session.kind = COBALT_SESSION_OAUTH;
    if (!cobalt_session_store_save(&session)) {
@@ -627,7 +628,7 @@ resume_oauth(const cobalt_stored_session *stored, cobalt_job_result *r,
 void
 cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
 {
-   cobalt_stored_session stored;
+   static cobalt_stored_session stored;
    if (!cobalt_session_store_load(&stored)) {
       /*
        * Present but undecodable is unrecoverable by construction — a missing
@@ -718,7 +719,7 @@ cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
 {
    /* While the credentials are still on the card. An OAuth session that
     * cannot be read back cannot be revoked, and that is not success. */
-   cobalt_stored_session stored;
+   static cobalt_stored_session stored;
    const bool loaded = cobalt_session_store_load(&stored);
    const bool revoked = loaded ? revoke_session(&stored) : !g_session.oauth_session;
    memset(&stored, 0, sizeof(stored));

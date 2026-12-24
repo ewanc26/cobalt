@@ -389,7 +389,8 @@ cobalt_session_publish(void)
       return false;
    }
 
-   cobalt_stored_session stored;
+   /* Static, like every one of these: too big for the worker's stack. */
+   static cobalt_stored_session stored;
    memset(&stored, 0, sizeof(stored));
 
    /* wf_agent_login re-points the client at the account's real PDS, discovered

@@ -46,14 +46,19 @@ extern "C" {
 #define COBALT_SERVICE_MAX   192
 /* An OAuth issuer: 255 characters, as the drafted relay allows. */
 #define COBALT_ISSUER_MAX    256
-/* A P-256 private key in whatever text form the OAuth core exports it. */
-#define COBALT_DPOP_KEY_MAX 1024
+/*
+ * The OAuth core's whole serialised session: both tokens, the DPoP private key
+ * and the granted scope. Against the reference PDS the access token alone is
+ * 3.7 kB, since it repeats Cobalt's 2.1 kB scope list, so about 6 kB in all.
+ * The rest is room for a longer list and a more generous server.
+ */
+#define COBALT_SESSION_JSON_MAX 16384
 
 typedef enum {
    /* App password (legacy) or an OAuth node's bearer; the node one is told
     * apart by its empty refresh_jwt. */
    COBALT_SESSION_LEGACY = 0,
-   /* AT Protocol OAuth on the console: a refresh token bound to a DPoP key. */
+   /* AT Protocol OAuth on the console: tokens bound to a DPoP key. */
    COBALT_SESSION_OAUTH,
 } cobalt_session_kind;
 
@@ -68,11 +73,12 @@ typedef struct {
    char access_jwt[COBALT_JWT_MAX];
    char refresh_jwt[COBALT_JWT_MAX];
    /* OAuth only: the authorisation server, needed to refresh and to revoke,
-    * and the private key the refresh token is bound to. access_jwt is not
-    * kept for OAuth; a resume refreshes. */
+    * and the session as the OAuth core serialised it, which only the core
+    * reads. access_jwt and refresh_jwt are not used: the tokens are in there. */
    char issuer[COBALT_ISSUER_MAX];
-   char dpop_key[COBALT_DPOP_KEY_MAX];
+   char session_json[COBALT_SESSION_JSON_MAX];
 } cobalt_stored_session;
+/* Too big for a console thread's stack: give it static or heap storage. */
 
 /*
  * Write the credentials to the current user's directory: a temporary file, then
@@ -85,9 +91,10 @@ typedef struct {
  * overwrite a temporary file that is the only copy.
  *
  * A field that is not NUL-terminated inside its buffer is refused, as is an
- * OAuth session missing its DID, issuer, refresh token or DPoP key.
+ * OAuth session missing its DID, issuer or serialised session.
  */
 bool cobalt_session_store_save(const cobalt_stored_session *session);
+/* Save and load work in static buffers: call them from one thread at a time. */
 
 /*
  * Read the credentials back. Returns false — with `out` fully zeroed — if the
