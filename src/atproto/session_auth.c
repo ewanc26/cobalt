@@ -728,7 +728,7 @@ say_left(cobalt_job_result *r, cobalt_sign_out_result signed_out)
          left = "An older sign-in on the card could not be locked and may come back: see the README.";
          break;
       case COBALT_SIGN_OUT_FAILED:
-         left = "The saved sign-in could not be erased from the SD card.";
+         left = "A saved sign-in could not be erased from the SD card and may come back: see the README.";
          break;
       case COBALT_SIGN_OUT_DONE:
       default:

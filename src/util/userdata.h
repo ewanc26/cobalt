@@ -74,6 +74,10 @@ typedef enum {
 /* For an explicit sign-out only: it marks an unverified sign-in. */
 cobalt_legacy_signin cobalt_userdata_legacy_sign_out(void);
 
+/* This user now has a sign-in of their own, so an older one still waiting must
+ * not come back by itself if theirs is later cleared. */
+void cobalt_userdata_supersede_legacy(void);
+
 /* An older sign-in is on the card and was not given to this user because it
  * could not be verified. Cheap: worked out at start-up and after sign-out. */
 bool cobalt_userdata_legacy_held(void);

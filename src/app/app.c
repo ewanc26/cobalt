@@ -145,8 +145,8 @@ cobalt_app_create(void)
                                  "sign-in, settings and drafts will not be "
                                  "saved.", true);
    } else if (cobalt_userdata_legacy_held() && !cobalt_session_store_exists()) {
-      cobalt_app_set_notice(app, "An older sign-in on the card could not be checked "
-                                 "as yours, so it was not used. Sign in again.", true);
+      cobalt_app_set_notice(app, "An older sign-in on the card was not used. "
+                                 "Sign in again.", true);
    }
 
    curl_version_info_data *curl_info = curl_version_info(CURLVERSION_NOW);

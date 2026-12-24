@@ -5028,7 +5028,6 @@ test_userdata_interrupted_adoption(const char *root)
    s_refuse_name = "device.key";
    cobalt_userdata_set_rename_for_test(refusing_rename);
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
-   CHECK(cobalt_userdata_legacy_sign_out() == COBALT_LEGACY_OWNED);
    CHECK(!cobalt_userdata_legacy_held());
    CHECK(have_file(dir, "device.key"));
    CHECK(have_file(dir, "session.dat"));
@@ -5324,7 +5323,13 @@ test_userdata_automatic_failure_leaves_older(const char *root)
    CHECK(have_file(dir, "users/0/device.key"));
    cobalt_userdata_set_rename_for_test(NULL);
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
-   CHECK(signed_in_as("older.test"));
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_userdata_legacy_held());
+   CHECK(have_file(dir, "session.dat"));
+   /* Still this user's to wipe, with the key that opens it. */
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
+   CHECK(!have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "users/0/device.key"));
 
    /* Someone else signing out leaves it, and is told nothing about it. */
    fresh_userdata_root(root, "auto-other", dir, sizeof(dir));
@@ -5388,6 +5393,92 @@ test_userdata_stranded_key(const char *root)
 }
 
 static void
+make_older_signin_done(const char *dir)
+{
+   put_file(dir, "users/legacy-done", "cobalt-claim 1 8000abcd\n");
+}
+
+static void
+test_userdata_signout_cannot_resurrect(const char *root)
+{
+   begin("per-user storage: nothing brings a signed-out sign-in back");
+   char dir[512];
+   char path[1024];
+
+   /* Power lost after the verdict and before anything was wiped. */
+   fresh_userdata_root(root, "powercut", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   s_refuse_name = "device.key";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_legacy_sign_out() == COBALT_LEGACY_OWNED);
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(older_intact(dir));
+
+   /* A file that will not open is reported, and not adopted afterwards. */
+   fresh_userdata_root(root, "readonly", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   snprintf(path, sizeof(path), "%s/session.dat", dir);
+   CHECK(chmod(path, 0400) == 0);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_FAILED);
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(chmod(path, 0600) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+
+   /* The card will not say whether adoption finished. */
+   fresh_userdata_root(root, "nodone", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   snprintf(path, sizeof(path), "%s/users/legacy-done", dir);
+   CHECK(symlink("legacy-done", path) == 0);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(remove(path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(older_intact(dir));
+
+   /* A leftover temporary file after adoption finished keeps no key alive. */
+   fresh_userdata_root(root, "leftover", dir, sizeof(dir));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   make_older_signin_done(dir);
+   sign_in("fresh.test");
+   put_file(dir, "session.dat.tmp", "left by an old save");
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
+   CHECK(!have_file(dir, "users/0/device.key"));
+
+   /* An unfinished save of this user's own goes too. */
+   sign_in("fresh.test");
+   put_file(dir, "users/0/session.dat.tmp", "an unfinished save");
+   CHECK(cobalt_session_store_clear());
+   CHECK(!have_file(dir, "users/0/session.dat.tmp"));
+}
+
+static void
+test_userdata_adopts_unfinished_save(const char *root)
+{
+   begin("per-user storage: an unfinished save moves with its key");
+   char dir[512];
+   fresh_userdata_root(root, "tmpadopt", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   char from[1024];
+   char to[1024];
+   snprintf(from, sizeof(from), "%s/session.dat", dir);
+   snprintf(to, sizeof(to), "%s/session.dat.tmp", dir);
+   CHECK(rename(from, to) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!have_file(dir, "session.dat.tmp"));
+   CHECK(signed_in_as("older.test"));
+}
+
+static void
 test_userdata(const char *root)
 {
    test_userdata_users_are_separate(root);
@@ -5399,6 +5490,8 @@ test_userdata(const char *root)
    test_userdata_does_not_take_another_directory(root);
    test_userdata_unverified_signin(root);
    test_userdata_automatic_failure_leaves_older(root);
+   test_userdata_signout_cannot_resurrect(root);
+   test_userdata_adopts_unfinished_save(root);
    test_userdata_key_of_unfinished_save(root);
    test_userdata_stranded_key(root);
 
