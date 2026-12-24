@@ -30,6 +30,7 @@ static struct {
    int refuse_token; /* invalid_grant */
    int no_refresh_token;
    int expires_in;
+   int narrow; /* grant less than asked */
    int tokens, revokes;
    char state[COBALT_OAUTH_STATE_MAX];
    char scope[4096];
@@ -139,11 +140,11 @@ handler(void *userdata, const char *method, const char *url,
          return reply(out, 400, "{\"error\":\"invalid_grant\"}");
       }
       world.tokens++;
-      char token[512];
+      static char token[8192];
       snprintf(token, sizeof(token),
          "{\"access_token\":\"ACCESS%d\",\"token_type\":\"DPoP\","
-         "\"sub\":\"did:plc:alice\",\"scope\":\"atproto\",%s%s%s\"expires_in\":%d}",
-         world.tokens, world.no_refresh_token ? "" : "\"refresh_token\":\"REFRESH",
+         "\"sub\":\"did:plc:alice\",\"scope\":\"%s\",%s%s%s\"expires_in\":%d}",
+         world.tokens, world.narrow ? "atproto" : cobalt_oauth_scope(), world.no_refresh_token ? "" : "\"refresh_token\":\"REFRESH",
          world.no_refresh_token ? "" : (world.tokens > 1 ? "2" : "1"),
          world.no_refresh_token ? "" : "\",", world.expires_in);
       return reply(out, 200, token);
@@ -201,12 +202,17 @@ stand_in_typed(void *pending, const char *text, cobalt_oauth_callback *callback)
 static cobalt_stored_session persisted;
 static int persists;
 static bool card_full;
+static int fail_saves; /* this many, then they work */
 
 static bool
 keep(const cobalt_stored_session *session, void *userdata)
 {
    (void) userdata;
    if (card_full) return false;
+   if (fail_saves > 0) {
+      fail_saves--;
+      return false;
+   }
    persisted = *session;
    persists++;
    return true;
@@ -318,10 +324,20 @@ test_ops(cobalt_oauth_ops *ops)
    wf_agent_free(agent);
    ops->detach(ops->ctx);
 
-   /* A rotation that cannot be saved is not used. */
+   /* A save that fails once is tried again. */
+   fail_saves = 1;
+   persists = 0;
+   agent = wf_agent_new(session.service);
+   CHECK(ops->attach(ops->ctx, agent, &session, keep, NULL) == COBALT_OAUTH_OK);
+   CHECK(persists == 1 && world.revokes == 0);
+   wf_agent_free(agent);
+   ops->detach(ops->ctx);
+
+   /* One that keeps failing ends the grant: nothing would hold it. */
    card_full = true;
    agent = wf_agent_new(session.service);
-   CHECK(ops->attach(ops->ctx, agent, &session, keep, NULL) == COBALT_OAUTH_FAILED);
+   CHECK(ops->attach(ops->ctx, agent, &session, keep, NULL) == COBALT_OAUTH_REJECTED);
+   CHECK(world.revokes == 1 && strcmp(world.revoked, "REFRESH2") == 0);
    card_full = false;
    wf_agent_free(agent);
 
@@ -330,6 +346,22 @@ test_ops(cobalt_oauth_ops *ops)
    agent = wf_agent_new(session.service);
    CHECK(ops->attach(ops->ctx, agent, &session, keep, NULL) == COBALT_OAUTH_REJECTED);
    wf_agent_free(agent);
+
+   /* Less than was asked for is not a sign-in, and is not left live. */
+   start();
+   world.narrow = 1;
+   CHECK(sign_in(ops, &session) == COBALT_OAUTH_FAILED);
+   CHECK(world.revokes == 1);
+
+   /* Nor is a handle the store cannot hold ever sent for approval. */
+   start();
+   static char long_handle[COBALT_HANDLE_MAX + 8];
+   memset(long_handle, 'a', COBALT_HANDLE_MAX);
+   memcpy(long_handle + COBALT_HANDLE_MAX, ".test", 6);
+   memset(&prompt, 0, sizeof(prompt));
+   CHECK(ops->begin(ops->ctx, long_handle, cobalt_oauth_scope(), &prompt,
+                    &pending) == COBALT_OAUTH_FAILED);
+   CHECK(world.state[0] == '\0');
 
    /* A transport that cannot be secured is not used. */
    start();

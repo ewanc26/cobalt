@@ -80,8 +80,14 @@ WOLFRAM_LIB	:=	$(WOLFRAM_BUILD)/libwolfram.a
 # warning, not an error, so a developer can build against a newer checkout.
 WOLFRAM_VERSION	:=	$(shell sed -n 's/^  VERSION \([0-9.]*\).*/\1/p' $(WOLFRAM_ROOT)/CMakeLists.txt 2>/dev/null | head -1)
 WOLFRAM_PIN	:=	$(shell tr -d '[:space:]' < $(TOPDIR)/wolfram.ref 2>/dev/null | sed 's/^v//')
-ifneq ($(WOLFRAM_VERSION),$(WOLFRAM_PIN))
-$(warning *** Wolfram checkout is $(or $(WOLFRAM_VERSION),unknown), but wolfram.ref pins $(or $(WOLFRAM_PIN),nothing). ***)
+# A pin that is a commit, not a release, is matched against the checkout's commit.
+ifeq ($(shell printf %s '$(WOLFRAM_PIN)' | wc -c | tr -d ' '),40)
+WOLFRAM_FOUND	:=	$(shell git -C $(WOLFRAM_ROOT) rev-parse HEAD 2>/dev/null)
+else
+WOLFRAM_FOUND	:=	$(WOLFRAM_VERSION)
+endif
+ifneq ($(WOLFRAM_FOUND),$(WOLFRAM_PIN))
+$(warning *** Wolfram checkout is $(or $(WOLFRAM_FOUND),unknown), but wolfram.ref pins $(or $(WOLFRAM_PIN),nothing). ***)
 endif
 
 ifneq ($(wildcard $(WOLFRAM_LIB)),)

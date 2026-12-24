@@ -10,6 +10,7 @@
 #include <wolfram/agent.h>
 #include <wolfram/auth_client.h>
 #include <wolfram/oauth.h>
+#include <wolfram/oauth/scope.h>
 #include <wolfram/oauth/signin.h>
 
 #include <stdio.h>
@@ -29,7 +30,10 @@ typedef struct {
    wf_oauth_session_state state;
    wf_oauth_server_metadata server;
    wf_oauth_client_auth client;
-   cobalt_stored_session identity; /* session_json stays empty */
+   /* The attached account; session_json is what the card was last known to
+    * hold, which trails `state` after a save that failed. */
+   cobalt_stored_session identity;
+   bool unsaved;
    cobalt_oauth_persist_fn persist;
    void *persist_userdata;
 } backend;
@@ -86,6 +90,33 @@ wipe(char *secret)
    }
 }
 
+/* True when `granted` covers every permission Cobalt asked for. A server may
+ * grant less, and what was left out would only fail later, when used. */
+static bool
+covers(const char *granted, const char *subject)
+{
+   const char *next = cobalt_oauth_scope();
+   while (*next) {
+      const size_t len = strcspn(next, " ");
+      /* One permission can name many methods. Static: the worker's stack is
+       * small, and only the worker signs in. */
+      static char wanted[2048];
+      int allowed = 0;
+      if (!granted || len >= sizeof(wanted)) {
+         return false;
+      }
+      memcpy(wanted, next, len);
+      wanted[len] = '\0';
+      /* Named by every grant that works at all; not a permission to ask about. */
+      if (strcmp(wanted, "atproto") != 0 &&
+          (wf_oauth_scope_allows(granted, wanted, subject, &allowed) != WF_OK || !allowed)) {
+         return false;
+      }
+      next += len + (next[len] == ' ');
+   }
+   return true;
+}
+
 static void
 end_sign_in(void *pending)
 {
@@ -104,6 +135,10 @@ begin_sign_in(void *ctx, const char *handle, const char *scope,
               cobalt_oauth_prompt *prompt, void **pending)
 {
    (void) ctx;
+   /* Refused now rather than after the user has approved it. */
+   if (strlen(handle + (handle[0] == '@')) >= COBALT_HANDLE_MAX) {
+      return COBALT_OAUTH_FAILED;
+   }
    sign_in *s = calloc(1, sizeof(*s));
    if (!s) {
       return COBALT_OAUTH_FAILED;
@@ -158,7 +193,7 @@ complete_sign_in(void *pending, const cobalt_oauth_callback *callback,
    }
    if (status == WF_OK) {
       const wf_oauth_session_state *got = &done.session;
-      if (got->refresh_token && got->dpop_key &&
+      if (got->refresh_token && got->dpop_key && covers(got->scope, got->subject) &&
           fits(done.session_json, sizeof(session->session_json)) &&
           fits(got->audience, sizeof(session->service)) &&
           fits(got->subject, sizeof(session->did)) &&
@@ -189,12 +224,21 @@ persist_rotated(void *userdata, const char *session_json)
 {
    backend *b = userdata;
    static cobalt_stored_session rotated;
+   b->unsaved = true; /* until the card has it */
    if (!fits(session_json, sizeof(rotated.session_json))) {
       return WF_ERR_VALIDATION;
    }
    rotated = b->identity;
+   /* The account may have moved to another data server. */
+   if (fits(b->state.audience, sizeof(rotated.service))) {
+      snprintf(rotated.service, sizeof(rotated.service), "%s", b->state.audience);
+   }
    snprintf(rotated.session_json, sizeof(rotated.session_json), "%s", session_json);
    const bool saved = b->persist(&rotated, b->persist_userdata);
+   b->unsaved = !saved;
+   if (saved) {
+      b->identity = rotated;
+   }
    memset(&rotated, 0, sizeof(rotated));
    return saved ? WF_OK : WF_ERR_STATE;
 }
@@ -203,6 +247,12 @@ static void
 detach_session(void *ctx)
 {
    backend *b = ctx;
+   /* A rotated token the card never got is lost with this, and the card's is
+    * spent: end the grant rather than leave it live with no holder. */
+   if (b->unsaved) {
+      (void) wf_oauth_signout(b->transport, COBALT_OAUTH_CLIENT_ID, &b->state);
+      b->unsaved = false;
+   }
    wf_auth_client_free(b->auth);
    wf_oauth_server_metadata_free(&b->server);
    wf_oauth_session_state_free(&b->state);
@@ -231,7 +281,7 @@ attach_session(void *ctx, void *agent, const cobalt_stored_session *session,
    b->persist = persist;
    b->persist_userdata = userdata;
    b->identity = *session;
-   memset(b->identity.session_json, 0, sizeof(b->identity.session_json));
+   b->unsaved = false;
 
    wf_status status = read_stored(session, &b->state);
    if (status == WF_OK) {
@@ -250,6 +300,13 @@ attach_session(void *ctx, void *agent, const cobalt_stored_session *session,
       wf_auth_client_set_persist(b->auth, persist_rotated, b);
       /* Refreshes an expired token now, so a dead session is found here. */
       status = wf_auth_client_ensure_valid(b->auth);
+      if (status != WF_OK && b->unsaved) {
+         /* Once more: Wolfram stores what it holds before anything else. */
+         status = wf_auth_client_ensure_valid(b->auth);
+         if (status != WF_OK && b->unsaved) {
+            status = WF_ERR_AUTH; /* detach_session() ends the grant */
+         }
+      }
    }
    if (status == WF_OK) {
       status = wf_agent_set_oauth(agent, b->auth, session->handle);
@@ -263,7 +320,12 @@ attach_session(void *ctx, void *agent, const cobalt_stored_session *session,
 static cobalt_oauth_status
 revoke_session(void *ctx, const cobalt_stored_session *session)
 {
-   (void) ctx;
+   backend *b = ctx;
+   /* The attached session, as the card knows it: revoke the newest token, which
+    * a failed save leaves only in memory. */
+   if (b->auth && strcmp(session->session_json, b->identity.session_json) == 0) {
+      return status_of(wf_oauth_signout(b->transport, COBALT_OAUTH_CLIENT_ID, &b->state));
+   }
    wf_oauth_session_state state;
    memset(&state, 0, sizeof(state));
    wf_status status = read_stored(session, &state);
