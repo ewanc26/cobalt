@@ -2,7 +2,11 @@
 
 For [#335](https://github.com/ewanc26/cobalt/issues/335). The list is
 `cobalt_oauth_scope()` in `src/atproto/oauth_scope.c`, and the hosted client
-metadata has to declare the same one.
+metadata has to declare the same one. That document is
+[`oauth-client-metadata.json`](oauth-client-metadata.json), to be served as it is
+from `https://croft.click/oauth/cobalt/client-metadata.json`
+([pkgs#338](https://github.com/ewanc26/pkgs/issues/338)); it is not hosted yet.
+A host test fails if its scope and the code's differ.
 
 It was derived from the calls Cobalt makes and the
 [permission specification](https://atproto.com/specs/permission), then tried
@@ -49,7 +53,8 @@ and its list of calls is written out, so a new call has to be added there too.
 It does **not** show that bsky.social or another host behaves the same, that the
 AppView or chat service accepts the forwarded call (both are a local stub), or
 anything about the published client metadata (it uses the protocol's `localhost`
-development client).
+development client). The document above is not fetched by that sign-in; the
+check hands it to the same PDS's metadata validator instead.
 
 The relay, callback page and client metadata are drafted in
 [murmur#46](https://github.com/ewanc26/murmur/pull/46) and are not deployed.

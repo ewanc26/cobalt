@@ -12,6 +12,7 @@ import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { TestPds, TestPlc } from '@atproto/dev-env';
+import { oauthClientMetadataSchema } from '@atproto/oauth-types';
 
 const source = readFileSync(new URL('../../src/atproto/oauth_scope.c', import.meta.url), 'utf8');
 
@@ -293,6 +294,29 @@ function untried(scope, made) {
   return [...scope.matchAll(/(?:lxm=|repo:|rpc:)([\w.]+)/g)].map((m) => m[1]).filter((n) => !tried.has(n));
 }
 
+/* The document to be hosted (docs/oauth-client-metadata.json), as the PDS would judge it. */
+function checkClientMetadata(pds, scope) {
+  const file = readFileSync(new URL('../../docs/oauth-client-metadata.json', import.meta.url), 'utf8');
+  const doc = JSON.parse(file);
+  const manager = pds.ctx.oauthProvider.clientManager;
+  const judge = (d) => {
+    try {
+      manager.validateClientMetadata(d.client_id, oauthClientMetadataSchema.parse(d));
+      return null;
+    } catch (err) {
+      return err.message;
+    }
+  };
+  if (doc.scope !== scope) fail('client metadata: its scope is not the one in oauth_scope.c');
+  const why = judge(doc);
+  if (why) fail(`client metadata refused: ${why}`);
+  /* So that a pass means the validator ran: a native client may not redirect elsewhere. */
+  if (!judge({ ...doc, redirect_uris: ['https://elsewhere.example/callback'] })) {
+    fail('client metadata: a redirect to another origin was accepted');
+  }
+  return 3;
+}
+
 /* Calls Cobalt's scope must not reach. */
 function outside(did) {
   const json = (nsid, body) => ({ method: 'POST', nsid, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -338,7 +362,7 @@ try {
   const granted = new Set((full.granted ?? '').split(' '));
   for (const s of asked) if (!granted.has(s)) fail(`not granted: ${s}`);
 
-  let checks = 0;
+  let checks = checkClientMetadata(server.server, scope);
   for (const call of calls(account.did)) {
     checks += 2;
     const without = await run(server.url, bare, call);

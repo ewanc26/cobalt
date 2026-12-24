@@ -13,6 +13,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 - Groundwork for OAuth on the console itself: the handle-only flow, the waiting screen with typed-code fallback, storage for its session, revocation on sign-out and the scope list. It does not work yet and is not offered: no build includes the protocol code. ([#335](https://github.com/ewanc26/cobalt/issues/335))
 
+- Console OAuth, which is not offered yet, now has its client metadata document in `docs/`, ready to be hosted. ([#337](https://github.com/ewanc26/cobalt/issues/337))
+
 - Each Wii U user now has their own sign-in, settings, drafts, queued posts and post language. The first user to start this version takes over what was saved before, so nobody is signed out. If Cobalt cannot tell which user is playing, it says so and saves nothing personal. The entropy seed is still shared by the console. ([#334](https://github.com/ewanc26/cobalt/pull/334))
 
 - Diagnostics shows memory use: in use, free and the largest block certain to fit, and any failed allocations with what they were for. The same figures go to the log at start-up, once a minute, at shutdown and after a failure. ([#334](https://github.com/ewanc26/cobalt/pull/334))
