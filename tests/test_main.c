@@ -5505,6 +5505,23 @@ test_userdata_half_moved_unfinished_save(const char *root)
    cobalt_userdata_set_rename_for_test(NULL);
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
    CHECK(signed_in_as("older.test"));
+
+   /* The same, with the resume that runs after start-up: the half save does
+    * not decode, is cleared, and the session behind it still arrives. */
+   fresh_userdata_root(root, "tmp-moved-resume", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "session.dat.tmp", "half a save");
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_stored_session out;
+   CHECK(!cobalt_session_store_load(&out));
+   CHECK(cobalt_session_store_exists());
+   CHECK(cobalt_session_store_clear());
+   CHECK(have_file(dir, "users/0/device.key"));
+   CHECK(have_file(dir, "session.dat"));
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(signed_in_as("older.test"));
 }
 
 static void

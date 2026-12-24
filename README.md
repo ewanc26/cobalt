@@ -262,9 +262,11 @@ delete `session.dat`, `session.dat.tmp` and `device.key` from
 Diagnostics. Delete them from `sd:/wiiu/apps/cobalt/` too, unless someone has used
 an older version since the upgrade, because those files may then be theirs.
 
-A sign-in that an earlier version writes after the take-over, for example after
-going back to it, is not moved or wiped by later versions. Delete those files by
-hand if you no longer want them.
+Once the take-over has finished, a sign-in that an earlier version writes, for
+example after going back to it, is not moved or wiped by later versions. Delete
+those files by hand if you no longer want them. If the take-over was interrupted
+and someone else then used an earlier version, their files can still be taken or
+wiped by the first user.
 
 This keeps users out of each other's way inside Cobalt. It is not protection
 against someone who reads the SD card, and the console's user IDs are only
