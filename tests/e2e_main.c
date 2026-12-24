@@ -8,6 +8,7 @@
  */
 #include "app/chat_thread.h"
 #include "app/messages.h"
+#include "e2e_oauth_wolfram.h"
 #include "atproto/prefs.h"
 #include <cJSON.h>
 #include "atproto/labels.h"
@@ -2068,6 +2069,8 @@ test_console_oauth(const char *svc)
 
    SDL_AtomicSet(&mock.approve, 0);
    cobalt_oauth_set_ops(NULL);
+   cobalt_session_store_clear();
+   e2e_oauth_wolfram(&checks, &failures);
    /* The rest of the run expects no saved session and no generator. */
    cobalt_session_store_clear();
    cobalt_rng_shutdown();

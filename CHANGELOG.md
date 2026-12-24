@@ -11,7 +11,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 - While a sign-in through an OAuth node waits for you, the TV and GamePad show a QR code to scan along with the link and code, and B (or Cancel) stops waiting. ([#335](https://github.com/ewanc26/cobalt/issues/335))
 
-- Groundwork for OAuth on the console itself: the handle-only flow, the waiting screen with typed-code fallback, storage for its session, revocation on sign-out and the scope list. It does not work yet and is not offered: no build includes the protocol code. ([#335](https://github.com/ewanc26/cobalt/issues/335))
+- Groundwork for OAuth on the console itself: the handle-only flow, the waiting screen with typed-code fallback, storage for its session, revocation on sign-out and the scope list. It does not work yet and is not offered. ([#335](https://github.com/ewanc26/cobalt/issues/335))
 
 - Console OAuth, which is not offered yet, now has its client metadata document in `docs/`, ready to be hosted. ([#337](https://github.com/ewanc26/cobalt/issues/337))
 
@@ -28,6 +28,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 - Signing out also removes a temporary session file left by an interrupted save, and an interrupted save is now finished on the next start instead of losing the sign-in. ([#340](https://github.com/ewanc26/cobalt/pull/340))
 
 ### Changed
+
+- The Wolfram pin moves to an unreleased commit that has console sign-in, and Cobalt's side of that sign-in is written over it. It is still not offered. ([#336](https://github.com/ewanc26/cobalt/issues/336))
 
 - The Wolfram pin moves from v0.50.1 to v0.57.0, the newest Wolfram release, in CI, the release check and the flow check. ([#327](https://github.com/ewanc26/cobalt/issues/327))
 

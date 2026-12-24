@@ -1,0 +1,296 @@
+/*
+ * The console OAuth ops over Wolfram (atproto/oauth_wolfram.h). The protocol is
+ * Wolfram's; this moves its results into Cobalt's session store and back.
+ */
+
+#include "atproto/oauth_wolfram.h"
+
+#ifdef COBALT_HAS_WOLFRAM
+
+#include <wolfram/agent.h>
+#include <wolfram/auth_client.h>
+#include <wolfram/oauth.h>
+#include <wolfram/oauth/signin.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Every request here names its whole URL; this only has to be a valid base. */
+#define ENTRY "https://plc.directory"
+
+typedef struct {
+   cobalt_oauth_prepare_fn prepare;
+   void *userdata;
+
+   /* What attach() made, all of it used by the agent until detach(). */
+   wf_xrpc_client *transport;
+   wf_auth_client *auth;
+   wf_oauth_session_state state;
+   wf_oauth_server_metadata server;
+   wf_oauth_client_auth client;
+   cobalt_stored_session identity; /* session_json stays empty */
+   cobalt_oauth_persist_fn persist;
+   void *persist_userdata;
+} backend;
+
+typedef struct {
+   wf_xrpc_client *transport;
+   wf_oauth_signin signin;
+} sign_in;
+
+/* One of each: these are too big for a console thread's stack. */
+static backend the_backend;
+
+/* A connection holding no token, or NULL. */
+static wf_xrpc_client *
+connect_to(const char *url)
+{
+   wf_xrpc_client *transport = wf_xrpc_client_new(url);
+   if (transport && (!the_backend.prepare ||
+                     !the_backend.prepare(transport, the_backend.userdata))) {
+      wf_xrpc_client_free(transport);
+      return NULL;
+   }
+   return transport;
+}
+
+static cobalt_oauth_status
+status_of(wf_status status)
+{
+   switch (status) {
+      case WF_OK:
+         return COBALT_OAUTH_OK;
+      case WF_ERR_AUTH:
+      case WF_ERR_PERMISSION:
+         return COBALT_OAUTH_REJECTED;
+      case WF_ERR_NETWORK:
+      case WF_ERR_TIMEOUT:
+         return COBALT_OAUTH_TRANSPORT;
+      default:
+         return COBALT_OAUTH_FAILED;
+   }
+}
+
+static bool
+fits(const char *value, size_t size)
+{
+   return value && value[0] && strlen(value) < size;
+}
+
+static void
+wipe(char *secret)
+{
+   if (secret) {
+      memset(secret, 0, strlen(secret));
+   }
+}
+
+static void
+end_sign_in(void *pending)
+{
+   sign_in *s = pending;
+   if (!s) {
+      return;
+   }
+   wipe(s->signin.state_json); /* the verifier and DPoP private key */
+   wf_oauth_signin_free(&s->signin);
+   wf_xrpc_client_free(s->transport);
+   free(s);
+}
+
+static cobalt_oauth_status
+begin_sign_in(void *ctx, const char *handle, const char *scope,
+              cobalt_oauth_prompt *prompt, void **pending)
+{
+   (void) ctx;
+   sign_in *s = calloc(1, sizeof(*s));
+   if (!s) {
+      return COBALT_OAUTH_FAILED;
+   }
+   s->transport = connect_to(ENTRY);
+   if (!s->transport) {
+      end_sign_in(s);
+      return COBALT_OAUTH_FAILED;
+   }
+
+   wf_oauth_signin_options options;
+   memset(&options, 0, sizeof(options));
+   options.handle = handle;
+   options.client_id = COBALT_OAUTH_CLIENT_ID;
+   options.redirect_uri = COBALT_OAUTH_REDIRECT_URI;
+   options.scope = scope;
+   options.prefer_fragment = 1; /* keeps the code out of the web server's logs */
+   const wf_status status = wf_oauth_signin_begin(s->transport, &options, &s->signin);
+   if (status != WF_OK) {
+      end_sign_in(s);
+      return status_of(status);
+   }
+   if (!fits(s->signin.authorization_url, sizeof(prompt->url))) {
+      end_sign_in(s);
+      return COBALT_OAUTH_FAILED;
+   }
+   snprintf(prompt->url, sizeof(prompt->url), "%s", s->signin.authorization_url);
+   *pending = s;
+   return COBALT_OAUTH_OK;
+}
+
+static cobalt_oauth_status
+complete_sign_in(void *pending, const cobalt_oauth_callback *callback,
+                 cobalt_stored_session *session)
+{
+   sign_in *s = pending;
+   wf_oauth_callback_params params;
+   memset(&params, 0, sizeof(params));
+   params.state = callback->state;
+   params.code = callback->code;
+   params.issuer = callback->iss;
+
+   wf_oauth_authorization_complete_result done;
+   memset(&done, 0, sizeof(done));
+   const wf_status status = wf_oauth_signin_complete(
+      s->transport, COBALT_OAUTH_CLIENT_ID, COBALT_OAUTH_REDIRECT_URI, &params,
+      s->signin.state, s->signin.state_json, strlen(s->signin.state_json), &done);
+
+   cobalt_oauth_status result = status_of(status);
+   if (status == WF_ERR_HTTP && done.error) {
+      result = COBALT_OAUTH_REJECTED; /* the user, or the server, said no */
+   }
+   if (status == WF_OK) {
+      const wf_oauth_session_state *got = &done.session;
+      if (got->refresh_token && got->dpop_key &&
+          fits(done.session_json, sizeof(session->session_json)) &&
+          fits(got->audience, sizeof(session->service)) &&
+          fits(got->subject, sizeof(session->did)) &&
+          fits(got->issuer, sizeof(session->issuer)) &&
+          fits(s->signin.handle, sizeof(session->handle))) {
+         memset(session, 0, sizeof(*session));
+         session->kind = COBALT_SESSION_OAUTH;
+         snprintf(session->service, sizeof(session->service), "%s", got->audience);
+         snprintf(session->did, sizeof(session->did), "%s", got->subject);
+         snprintf(session->issuer, sizeof(session->issuer), "%s", got->issuer);
+         snprintf(session->handle, sizeof(session->handle), "%s", s->signin.handle);
+         snprintf(session->session_json, sizeof(session->session_json), "%s",
+                  done.session_json);
+      } else {
+         /* Issued, but not something Cobalt can keep. */
+         (void) wf_oauth_signout(s->transport, COBALT_OAUTH_CLIENT_ID, got);
+         result = COBALT_OAUTH_FAILED;
+      }
+   }
+   wipe(done.session_json);
+   wf_oauth_authorization_complete_result_free(&done);
+   return result;
+}
+
+/* Wolfram calls this with each rotated session, before using it. */
+static wf_status
+persist_rotated(void *userdata, const char *session_json)
+{
+   backend *b = userdata;
+   static cobalt_stored_session rotated;
+   if (!fits(session_json, sizeof(rotated.session_json))) {
+      return WF_ERR_VALIDATION;
+   }
+   rotated = b->identity;
+   snprintf(rotated.session_json, sizeof(rotated.session_json), "%s", session_json);
+   const bool saved = b->persist(&rotated, b->persist_userdata);
+   memset(&rotated, 0, sizeof(rotated));
+   return saved ? WF_OK : WF_ERR_STATE;
+}
+
+static void
+detach_session(void *ctx)
+{
+   backend *b = ctx;
+   wf_auth_client_free(b->auth);
+   wf_oauth_server_metadata_free(&b->server);
+   wf_oauth_session_state_free(&b->state);
+   wf_xrpc_client_free(b->transport);
+   b->auth = NULL;
+   b->transport = NULL;
+   memset(&b->identity, 0, sizeof(b->identity));
+}
+
+static wf_status
+read_stored(const cobalt_stored_session *session, wf_oauth_session_state *state)
+{
+   return wf_oauth_session_state_parse(session->session_json,
+                                       strlen(session->session_json),
+                                       session->did, state);
+}
+
+static cobalt_oauth_status
+attach_session(void *ctx, void *agent, const cobalt_stored_session *session,
+               cobalt_oauth_persist_fn persist, void *userdata)
+{
+   backend *b = ctx;
+   if (b->auth) {
+      return COBALT_OAUTH_FAILED;
+   }
+   b->persist = persist;
+   b->persist_userdata = userdata;
+   b->identity = *session;
+   memset(b->identity.session_json, 0, sizeof(b->identity.session_json));
+
+   wf_status status = read_stored(session, &b->state);
+   if (status == WF_OK) {
+      b->transport = connect_to(b->state.audience);
+      status = b->transport ? WF_OK : WF_ERR_STATE;
+   }
+   if (status == WF_OK) {
+      status = wf_oauth_server_metadata_get(b->transport, b->state.issuer, &b->server);
+   }
+   if (status == WF_OK) {
+      b->client.client_id = COBALT_OAUTH_CLIENT_ID;
+      b->auth = wf_auth_client_new(b->transport, &b->state, &b->server, &b->client);
+      status = b->auth ? WF_OK : WF_ERR_ALLOC;
+   }
+   if (status == WF_OK) {
+      wf_auth_client_set_persist(b->auth, persist_rotated, b);
+      /* Refreshes an expired token now, so a dead session is found here. */
+      status = wf_auth_client_ensure_valid(b->auth);
+   }
+   if (status == WF_OK) {
+      status = wf_agent_set_oauth(agent, b->auth, session->handle);
+   }
+   if (status != WF_OK) {
+      detach_session(b);
+   }
+   return status_of(status);
+}
+
+static cobalt_oauth_status
+revoke_session(void *ctx, const cobalt_stored_session *session)
+{
+   (void) ctx;
+   wf_oauth_session_state state;
+   memset(&state, 0, sizeof(state));
+   wf_status status = read_stored(session, &state);
+   if (status != WF_OK) {
+      return COBALT_OAUTH_FAILED;
+   }
+   wf_xrpc_client *transport = connect_to(ENTRY);
+   status = transport ? wf_oauth_signout(transport, COBALT_OAUTH_CLIENT_ID, &state)
+                      : WF_ERR_STATE;
+   wf_xrpc_client_free(transport);
+   wf_oauth_session_state_free(&state);
+   return status_of(status);
+}
+
+void
+cobalt_oauth_wolfram_fill(cobalt_oauth_ops *ops, cobalt_oauth_prepare_fn prepare,
+                          void *userdata)
+{
+   the_backend.prepare = prepare;
+   the_backend.userdata = userdata;
+   ops->ctx = &the_backend;
+   ops->begin = begin_sign_in;
+   ops->complete = complete_sign_in;
+   ops->end = end_sign_in;
+   ops->attach = attach_session;
+   ops->revoke = revoke_session;
+   ops->detach = detach_session;
+}
+
+#endif /* COBALT_HAS_WOLFRAM */

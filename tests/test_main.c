@@ -665,6 +665,9 @@ test_signin_oauth_handle(void)
    const int len = snprintf(wanted, sizeof(wanted), "\"scope\": \"%s\"", scope);
    CHECK(len > 0 && len < (int) sizeof(wanted));
    CHECK(strstr(doc, wanted) != NULL);
+   /* And the address and callback the code asks with are the document's. */
+   CHECK(strstr(doc, "\"client_id\": \"" COBALT_OAUTH_CLIENT_ID "\"") != NULL);
+   CHECK(strstr(doc, "\"" COBALT_OAUTH_REDIRECT_URI "\"") != NULL);
 }
 
 /* --- keyboard --- */

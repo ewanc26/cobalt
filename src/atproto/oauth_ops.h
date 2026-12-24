@@ -30,6 +30,11 @@
 extern "C" {
 #endif
 
+/* Cobalt's public client: docs/oauth-client-metadata.json, which says the same.
+ * Not hosted yet (cobalt#337). */
+#define COBALT_OAUTH_CLIENT_ID "https://croft.click/oauth/cobalt/client-metadata.json"
+#define COBALT_OAUTH_REDIRECT_URI "https://croft.click/oauth/cobalt/callback"
+
 /* Each holds the longest the drafted relay allows, plus the terminator. */
 #define COBALT_OAUTH_AUTH_CODE_MAX 513
 #define COBALT_OAUTH_STATE_MAX 129

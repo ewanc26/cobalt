@@ -253,7 +253,7 @@ MHD_LIBS  := $(shell pkg-config --libs libmicrohttpd 2>/dev/null || echo -L/opt/
 e2e:
 	@mkdir -p $(OUT)/e2e-data
 	@$(CC) $(CFLAGS) -DCOBALT_HAS_WOLFRAM=1 -DCOBALT_E2E_HOST=1 -I$(WOLFRAM_ROOT)/include $(CJSON_CFLAGS) \
-		-o $(E2E_BIN) e2e_main.c linkcheck_stubs.c host_stubs.c $(WOLFRAM_ROOT)/test/mock_pds.c \
+		-o $(E2E_BIN) e2e_main.c e2e_oauth_wolfram.c linkcheck_stubs.c host_stubs.c $(WOLFRAM_ROOT)/test/mock_pds.c \
 		$(E2E_SOURCES) $(E2E_BUILD)/libwolfram.$(SOEXT) $(E2E_BUILD)/_deps/cjson-build/libcjson.$(SOEXT) \
 		$(MHD_LIBS) $(LDLIBS) -Wl,-rpath,$(abspath $(E2E_BUILD)) \
 		-Wl,-rpath,$(abspath $(E2E_BUILD))/_deps/cjson-build
