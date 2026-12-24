@@ -440,7 +440,7 @@ WUT takes what is allocatable in MEM2 as one block at start-up (`wut_sbrk`) and 
 - The arena's size is not published. `src/util/heap.c` asks for it with `MEMGetSizeForMBlockExpHeap(__malloc_sbrk_base)`, after `MEMFindContainHeap` says that address is in an expanded heap, and reports unknown if not or if the answer exceeds MEM2.
 - A sample can be taken after the app has left the foreground (shutdown, a worker's failed allocation). Do not add MEM1 or foreground-bucket reads to it: they are only there in the foreground.
 
-`src/util/heap.c` is the only Wii U code; `src/util/memreport.c` is host-tested. Sampling walks malloc's free lists under its lock, so never do it per frame: it runs at start-up, shutdown, once a minute, once a second while Diagnostics is open (`cobalt_mem_sample_cached`) and after a failure. "block" is a lower bound from the run at the end of the arena; newlib does not give the largest freed hole.
+`src/util/heap.c` is the only Wii U code; `src/util/memreport.c` is host-tested. Sampling walks malloc's free lists under its lock, so never do it per frame: it runs at start-up, shutdown, once a minute, once a second while Diagnostics is open (`cobalt_mem_sample_cached`) and after a failure. "block" is a lower bound: the larger of the free run at the end of the claimed part and the unclaimed arena, never their sum, because newlib asks `sbrk` for a whole request. newlib does not give the largest freed hole.
 
 Where an allocation can fail, call `cobalt_mem_alloc_failed("purpose", bytes)` with a string literal. It allocates nothing and is safe from any thread. SDL surface and texture failures are counted whatever their cause, so read the SDL error in the log line before calling one a memory ceiling.
 
