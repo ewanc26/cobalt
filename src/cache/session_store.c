@@ -580,7 +580,6 @@ cobalt_session_store_save(const cobalt_stored_session *session)
     * or revoke what that load then resumes. */
    swap_in(tmp, path);
 
-   cobalt_userdata_supersede_legacy();
    COBALT_LOGI("session store: saved credentials for %s", session->handle);
 
 done:
@@ -711,12 +710,16 @@ cobalt_session_store_clear(void)
 static bool
 wipe_older(void)
 {
-   static const char *const NAMES[] = { SESSION_FILE, SESSION_FILE ".tmp",
-                                        DEVICE_KEY_FILE };
+   /* The key first: without it, what a power cut leaves cannot be read. */
+   static const char *const NAMES[] = { DEVICE_KEY_FILE, SESSION_FILE,
+                                        SESSION_FILE ".tmp" };
    char path[COBALT_PATH_MAX];
    bool ok = true;
    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
       ok = cobalt_data_path(path, sizeof(path), NAMES[i]) && shred(path) && ok;
+   }
+   if (ok) {
+      cobalt_userdata_close_legacy_signin();
    }
    return ok;
 }
