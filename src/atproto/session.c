@@ -1,4 +1,5 @@
 #include "atproto/session_internal.h"
+#include "util/userdata.h"
 #include "util/threadprio.h"
 
 /* Bundled by `make cacert` into romfs/. Without it curl cannot verify any
@@ -460,7 +461,7 @@ cobalt_session_publish(void)
  * caller, under the lock.
  */
 static cobalt_job_result
-run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *state)
+run_job_kind(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *state)
 {
    cobalt_job_result r;
    memset(&r, 0, sizeof(r));
@@ -577,6 +578,21 @@ run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *sta
                    "alongside Cobalt — see the README.");
 #endif
 
+   return r;
+}
+
+/* Only a sign-in that is being kept replaces an older one still waiting. */
+static cobalt_job_result
+run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *state)
+{
+   const cobalt_job_result r = run_job_kind(kind, in, state);
+   if (r.ok && *state == COBALT_AUTH_SIGNED_IN &&
+       (kind == COBALT_JOB_LOGIN ||
+        kind == COBALT_JOB_OAUTH ||
+        kind == COBALT_JOB_RESUME ||
+        kind == COBALT_JOB_OAUTH_DIRECT)) {
+      cobalt_userdata_supersede_legacy();
+   }
    return r;
 }
 
