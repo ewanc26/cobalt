@@ -34,8 +34,9 @@
  */
 #define PAYLOAD_MAGIC 0x434F424Cu   /* 'C' 'O' 'B' 'L' */
 
-/* Comfortably above the sum of the field maxima plus their length prefixes. */
-#define PAYLOAD_MAX 4096
+/* Comfortably above the sum of the field maxima plus their length prefixes.
+ * Buffers this size are static, not on a console thread's stack. */
+#define PAYLOAD_MAX (COBALT_SESSION_JSON_MAX + 4096)
 
 /* --- small helpers --- */
 
@@ -238,8 +239,7 @@ encode_payload(const cobalt_stored_session *s, unsigned char *buf, size_t cap,
    }
    if (s->kind == COBALT_SESSION_OAUTH) {
       if (!append_field(buf, cap, &len, s->issuer) ||
-          !append_field(buf, cap, &len, s->refresh_jwt) ||
-          !append_field(buf, cap, &len, s->dpop_key)) {
+          !append_field(buf, cap, &len, s->session_json)) {
          return false;
       }
    } else if (!append_field(buf, cap, &len, s->access_jwt) ||
@@ -279,8 +279,7 @@ decode_payload(const unsigned char *buf, size_t len, unsigned version,
    if (version == FILE_VERSION_OAUTH) {
       out->kind = COBALT_SESSION_OAUTH;
       return read_field(buf, body, &pos, out->issuer, sizeof(out->issuer)) &&
-             read_field(buf, body, &pos, out->refresh_jwt, sizeof(out->refresh_jwt)) &&
-             read_field(buf, body, &pos, out->dpop_key, sizeof(out->dpop_key)) &&
+             read_field(buf, body, &pos, out->session_json, sizeof(out->session_json)) &&
              pos == body;
    }
    return read_field(buf, body, &pos, out->access_jwt, sizeof(out->access_jwt)) &&
@@ -342,11 +341,11 @@ fields_fit(const cobalt_stored_session *s)
        !terminated(s->access_jwt, sizeof(s->access_jwt)) ||
        !terminated(s->refresh_jwt, sizeof(s->refresh_jwt)) ||
        !terminated(s->issuer, sizeof(s->issuer)) ||
-       !terminated(s->dpop_key, sizeof(s->dpop_key))) {
+       !terminated(s->session_json, sizeof(s->session_json))) {
       return false;
    }
    return s->kind != COBALT_SESSION_OAUTH ||
-          (s->did[0] && s->issuer[0] && s->refresh_jwt[0] && s->dpop_key[0]);
+          (s->did[0] && s->issuer[0] && s->session_json[0]);
 }
 
 /* Decode one file. `out` is zeroed first and left zeroed on failure. */
@@ -361,7 +360,7 @@ read_session_file(const char *path, cobalt_stored_session *out)
    }
 
    unsigned char header[HEADER_SIZE];
-   unsigned char payload[PAYLOAD_MAX];
+   static unsigned char payload[PAYLOAD_MAX];
    bool ok = false;
    size_t payload_len = 0;
 
@@ -424,7 +423,7 @@ done:
 static bool
 copy_session_file(const char *from, const char *to)
 {
-   unsigned char bytes[HEADER_SIZE + PAYLOAD_MAX];
+   static unsigned char bytes[HEADER_SIZE + PAYLOAD_MAX];
    FILE *in = fopen(from, "rb");
    if (!in) {
       return false;
@@ -439,6 +438,7 @@ copy_session_file(const char *from, const char *to)
    if (fclose(out) != 0) {
       ok = false;
    }
+   wipe(bytes, sizeof(bytes));
    return ok;
 }
 
@@ -483,7 +483,7 @@ recover_interrupted_swap(void)
    }
    fclose(f);
 
-   cobalt_stored_session probe;
+   static cobalt_stored_session probe;
    const bool complete = read_session_file(tmp, &probe);
    wipe(&probe, sizeof(probe));
    return !complete || swap_in(tmp, path);
@@ -521,7 +521,7 @@ cobalt_session_store_save(const cobalt_stored_session *session)
       return false;
    }
 
-   unsigned char payload[PAYLOAD_MAX];
+   static unsigned char payload[PAYLOAD_MAX];
    size_t payload_len = 0;
    bool ok = encode_payload(session, payload, sizeof(payload), &payload_len);
    if (!ok) {

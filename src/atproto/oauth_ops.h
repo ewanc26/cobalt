@@ -66,7 +66,9 @@ typedef struct {
 } cobalt_oauth_callback;
 
 /*
- * Save a session, returning false if it did not reach the card. A refresh token
+ * Save a session, returning false if it did not reach the card. The session's
+ * session_json is the implementation's own serialisation, stored as it comes;
+ * one longer than the field must be refused, never cut. A refresh token
  * works once, so an implementation must call this with each new one BEFORE
  * using anything issued alongside it, and must not use them if it returns
  * false.
