@@ -7,8 +7,10 @@
 #include <mbedtls/aes.h>
 
 #include <stdint.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define SESSION_FILE "session.dat"
 #define SESSION_TMP_FILE SESSION_FILE ".tmp"
@@ -578,6 +580,7 @@ cobalt_session_store_save(const cobalt_stored_session *session)
     * or revoke what that load then resumes. */
    swap_in(tmp, path);
 
+   cobalt_userdata_supersede_legacy();
    COBALT_LOGI("session store: saved credentials for %s", session->handle);
 
 done:
@@ -642,8 +645,11 @@ shred(const char *path)
 {
    FILE *f = fopen(path, "r+b");
    if (!f) {
-      /* Nothing there is the desired end state. */
-      return true;
+      /* Nothing there is the desired end state. A file that will not open is
+       * still there. */
+      struct stat st;
+      errno = 0;
+      return stat(path, &st) != 0 && errno == ENOENT;
    }
 
    if (fseek(f, 0, SEEK_END) != 0) {
@@ -701,6 +707,33 @@ cobalt_session_store_clear(void)
    return clear_own(cobalt_userdata_key_seals_legacy());
 }
 
+/* The older sign-in in the data directory, once proven this user's. */
+static bool
+wipe_older(void)
+{
+   static const char *const NAMES[] = { SESSION_FILE, SESSION_FILE ".tmp",
+                                        DEVICE_KEY_FILE };
+   char path[COBALT_PATH_MAX];
+   bool ok = true;
+   for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+      ok = cobalt_data_path(path, sizeof(path), NAMES[i]) && shred(path) && ok;
+   }
+   return ok;
+}
+
+/* A file left behind matters most: it can sign the user back in. */
+static cobalt_sign_out_result
+sign_out_result(cobalt_legacy_signin legacy, bool ok)
+{
+   if (!ok) {
+      return COBALT_SIGN_OUT_FAILED;
+   }
+   if (legacy == COBALT_LEGACY_UNSAFE) {
+      return COBALT_SIGN_OUT_LEGACY_UNSAFE;
+   }
+   return legacy == COBALT_LEGACY_HELD ? COBALT_SIGN_OUT_LEGACY_HELD : COBALT_SIGN_OUT_DONE;
+}
+
 cobalt_sign_out_result
 cobalt_session_store_sign_out(void)
 {
@@ -709,24 +742,10 @@ cobalt_session_store_sign_out(void)
       return COBALT_SIGN_OUT_DONE;
    }
    const cobalt_legacy_signin legacy = cobalt_userdata_legacy_sign_out();
-   bool ok = clear_own(legacy != COBALT_LEGACY_OWNED &&
-                       cobalt_userdata_key_seals_legacy());
-
-   if (legacy == COBALT_LEGACY_OWNED) {
-      static const char *const NAMES[] = { SESSION_FILE, SESSION_FILE ".tmp",
-                                           DEVICE_KEY_FILE };
-      char path[COBALT_PATH_MAX];
-      for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
-         ok = cobalt_data_path(path, sizeof(path), NAMES[i]) && shred(path) && ok;
-      }
-   }
+   /* The older copy first: it is the one that could come back. */
+   bool ok = legacy != COBALT_LEGACY_OWNED || wipe_older();
+   ok = clear_own(legacy != COBALT_LEGACY_OWNED &&
+                  cobalt_userdata_key_seals_legacy()) && ok;
    cobalt_userdata_refresh_held();
-
-   if (legacy == COBALT_LEGACY_UNSAFE) {
-      return COBALT_SIGN_OUT_LEGACY_UNSAFE;
-   }
-   if (!ok) {
-      return COBALT_SIGN_OUT_FAILED;
-   }
-   return legacy == COBALT_LEGACY_HELD ? COBALT_SIGN_OUT_LEGACY_HELD : COBALT_SIGN_OUT_DONE;
+   return sign_out_result(legacy, ok);
 }
