@@ -9,8 +9,9 @@
  * table is all Cobalt asks for; whatever implements it is installed once with
  * cobalt_oauth_set_ops().
  *
- * The relay and the typed string it expects are drafted in ewanc26/murmur#46
- * (docs/oauth.md); neither is deployed.
+ * The relay and the typed string it expects are described in ewanc26/murmur
+ * (docs/oauth.md), and Wolfram has their client (wolfram/oauth/relay.h). The
+ * relay is not deployed.
  *
  * NOTHING INSTALLS IT YET. Until something does, the handle sign-in button is
  * not shown, and app-password and OAuth-node sign-in are unaffected. The tests
@@ -35,7 +36,7 @@ extern "C" {
 #define COBALT_OAUTH_CLIENT_ID "https://croft.click/oauth/cobalt/client-metadata.json"
 #define COBALT_OAUTH_REDIRECT_URI "https://croft.click/oauth/cobalt/callback"
 
-/* Each holds the longest the drafted relay allows, plus the terminator. */
+/* Each holds the longest the relay allows, plus the terminator. */
 #define COBALT_OAUTH_AUTH_CODE_MAX 513
 #define COBALT_OAUTH_STATE_MAX 129
 

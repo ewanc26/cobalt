@@ -2,8 +2,7 @@
  * Cobalt's ops over Wolfram's console sign-in, with Wolfram's transport handler
  * answering for every host. No network is used.
  *
- * poll() and typed() here are stand-ins for the relay client, which does not
- * exist yet: they hand back a fixed code with the state Wolfram pushed.
+ * The same handler plays the relay, which is not deployed.
  */
 
 #include "e2e_oauth_wolfram.h"
@@ -14,7 +13,9 @@
 
 #include <wolfram/agent.h>
 #include <wolfram/identity.h>
+#include <wolfram/oauth/relay.h>
 #include <wolfram/oauth/clock.h>
+#include <wolfram/sha384.h>
 
 #include <SDL.h>
 
@@ -39,7 +40,21 @@ static struct {
    char state[COBALT_OAUTH_STATE_MAX];
    char scope[4096];
    char revoked[64];
+   int relay; /* what the relay answers, below */
+   int takes;
+   int relay_authorised; /* a take that carried a token */
 } world;
+
+enum {
+   RELAY_COMPLETE,
+   RELAY_PENDING,
+   RELAY_CONSUMED,
+   RELAY_DENIED,
+   RELAY_BUSY, /* 429 */
+   RELAY_DOWN,
+   RELAY_GARBLED,
+   RELAY_OTHER_ISSUER,
+};
 
 /* One form field, percent-decoded. */
 static void
@@ -86,9 +101,37 @@ handler(void *userdata, const char *method, const char *url,
    (void) userdata;
    (void) method;
    (void) content_type;
-   (void) headers;
-   (void) header_count;
    if (world.offline) return WF_ERR_NETWORK;
+   if (strstr(url, WF_OAUTH_RELAY_TAKE_NSID)) {
+      CHECK(strncmp(url, WF_OAUTH_RELAY_SERVICE "/", sizeof(WF_OAUTH_RELAY_SERVICE)) == 0);
+      /* Only for the sign-in that asked. */
+      CHECK(body && world.state[0] && strstr(body, world.state) != NULL);
+      for (size_t i = 0; i < header_count; i++) {
+         if (SDL_strcasecmp(headers[i].name, "Authorization") == 0) world.relay_authorised++;
+      }
+      world.takes++;
+      switch (world.relay) {
+         case RELAY_PENDING:
+            return reply(out, 200, "{\"status\":\"pending\"}");
+         case RELAY_CONSUMED:
+            return reply(out, 200, "{\"status\":\"consumed\"}");
+         case RELAY_DENIED:
+            return reply(out, 200, "{\"status\":\"complete\",\"error\":\"access_denied\","
+                                   "\"iss\":\"https://auth.example\"}");
+         case RELAY_BUSY:
+            return reply(out, 429, "{\"error\":\"RateLimitExceeded\"}");
+         case RELAY_DOWN:
+            return reply(out, 500, "{}");
+         case RELAY_GARBLED:
+            return reply(out, 200, "{\"status\":\"complete\"}");
+         case RELAY_OTHER_ISSUER:
+            return reply(out, 200, "{\"status\":\"complete\",\"code\":\"CODE\","
+                                   "\"iss\":\"https://elsewhere.example\"}");
+         default:
+            return reply(out, 200, "{\"status\":\"complete\",\"code\":\"CODE\","
+                                   "\"iss\":\"https://auth.example\"}");
+      }
+   }
    if (strstr(url, "/.well-known/atproto-did")) {
       return reply(out, 200, "did:plc:alice\n");
    }
@@ -198,21 +241,20 @@ fill_callback(cobalt_oauth_callback *callback)
    snprintf(callback->iss, sizeof(callback->iss), "https://auth.example");
 }
 
-static cobalt_oauth_status
-stand_in_poll(void *pending, cobalt_oauth_callback *callback)
+/* What the callback page would show for this sign-in: the relay contract's
+ * `<code>.<check>`. */
+static void
+typed_string(const char *code, char *out, size_t cap)
 {
-   (void) pending;
-   fill_callback(callback);
-   return COBALT_OAUTH_OK;
-}
-
-static cobalt_oauth_status
-stand_in_typed(void *pending, const char *text, cobalt_oauth_callback *callback)
-{
-   (void) pending;
-   (void) text;
-   (void) callback;
-   return COBALT_OAUTH_BAD_INPUT;
+   char text[1024];
+   unsigned char digest[WF_SHA384_DIGEST_LEN];
+   const int n = snprintf(text, sizeof(text), "console-manual\n%s\n%s\nhttps://auth.example",
+                          code, world.state);
+   wf_sha384 ctx;
+   wf_sha384_init(&ctx);
+   wf_sha384_update(&ctx, text, (size_t) n);
+   wf_sha384_final(&ctx, digest);
+   snprintf(out, cap, "%s.%02x%02x%02x%02x", code, digest[0], digest[1], digest[2], digest[3]);
 }
 
 static cobalt_stored_session persisted;
@@ -275,8 +317,10 @@ test_ops(cobalt_oauth_ops *ops)
    CHECK(strncmp(prompt.url, "https://auth.example/authorize?", 31) == 0);
    CHECK(strcmp(world.scope, cobalt_oauth_scope()) == 0);
    CHECK(prompt.expires_in == 90);
-   /* The match code and short address are the relay's; none yet. */
-   CHECK(prompt.code[0] == '\0' && prompt.short_url[0] == '\0');
+   char match[WF_OAUTH_MATCH_CODE_SIZE];
+   CHECK(wf_oauth_match_code(world.state, match) == WF_OK);
+   CHECK(strcmp(prompt.code, match) == 0);
+   CHECK(prompt.short_url[0] == '\0'); /* the relay offers none */
    if (pending) {
       /* Another sign-in's response is not exchanged. */
       fill_callback(&callback);
@@ -388,6 +432,73 @@ test_ops(cobalt_oauth_ops *ops)
    cobalt_oauth_wolfram_fill(ops, prepare, NULL);
 }
 
+/* One ask of the relay, and what was typed instead. */
+static void
+test_relay(const cobalt_oauth_ops *ops)
+{
+   static cobalt_stored_session session;
+   static cobalt_oauth_prompt prompt;
+   static cobalt_oauth_callback callback;
+   static const struct {
+      int relay;
+      cobalt_oauth_status status;
+   } answers[] = {
+      { RELAY_PENDING, COBALT_OAUTH_PENDING },
+      { RELAY_DOWN, COBALT_OAUTH_TRANSPORT },
+      { RELAY_GARBLED, COBALT_OAUTH_TRANSPORT },
+      { RELAY_CONSUMED, COBALT_OAUTH_REPLY_LOST },
+      { RELAY_DENIED, COBALT_OAUTH_REJECTED },
+      { RELAY_OTHER_ISSUER, COBALT_OAUTH_FAILED },
+   };
+   void *pending = NULL;
+   start();
+   memset(&prompt, 0, sizeof(prompt));
+   CHECK(ops->begin(ops->ctx, "alice.example", cobalt_oauth_scope(), &prompt,
+                    &pending) == COBALT_OAUTH_OK);
+   if (!pending) return;
+
+   for (size_t i = 0; i < sizeof(answers) / sizeof(answers[0]); i++) {
+      world.relay = answers[i].relay;
+      memset(&callback, 0, sizeof(callback));
+      CHECK(ops->poll(pending, &callback) == answers[i].status);
+      CHECK(callback.code[0] == '\0');
+   }
+   world.offline = 1;
+   CHECK(ops->poll(pending, &callback) == COBALT_OAUTH_TRANSPORT);
+   world.offline = 0;
+
+   /* A rate limit is not asked again at once. */
+   world.relay = RELAY_BUSY;
+   world.takes = 0;
+   CHECK(ops->poll(pending, &callback) == COBALT_OAUTH_PENDING);
+   world.relay = RELAY_COMPLETE;
+   CHECK(ops->poll(pending, &callback) == COBALT_OAUTH_PENDING);
+   CHECK(world.takes == 1);
+   SDL_Delay(2 * WF_OAUTH_RELAY_POLL_INTERVAL_MS + 100);
+   CHECK(ops->poll(pending, &callback) == COBALT_OAUTH_OK);
+   CHECK(world.takes == 2 && world.relay_authorised == 0);
+   CHECK(strcmp(callback.code, "CODE") == 0);
+   CHECK(strcmp(callback.state, world.state) == 0);
+   CHECK(strcmp(callback.iss, "https://auth.example") == 0);
+   CHECK(ops->complete(pending, &callback, &session) == COBALT_OAUTH_OK);
+
+   /* Typed by hand: spaces do not matter, a wrong character does. */
+   char typed[128], spaced[160];
+   typed_string("cod-0123", typed, sizeof(typed));
+   snprintf(spaced, sizeof(spaced), " %.4s %s ", typed, typed + 4);
+   memset(&callback, 0, sizeof(callback));
+   CHECK(ops->typed(pending, spaced, &callback) == COBALT_OAUTH_OK);
+   CHECK(strcmp(callback.code, "cod-0123") == 0);
+   CHECK(strcmp(callback.state, world.state) == 0);
+   CHECK(strcmp(callback.iss, "https://auth.example") == 0);
+   typed[0] = 'x';
+   memset(&callback, 0, sizeof(callback));
+   CHECK(ops->typed(pending, typed, &callback) == COBALT_OAUTH_BAD_INPUT);
+   CHECK(ops->typed(pending, "nonsense", &callback) == COBALT_OAUTH_BAD_INPUT);
+   CHECK(callback.code[0] == '\0');
+   ops->end(pending);
+}
+
 /* Only the server refusing the grant says the session is over. */
 static void
 test_ended(const cobalt_oauth_ops *ops)
@@ -454,8 +565,6 @@ test_under_the_session(const cobalt_oauth_ops *filled)
 {
    static cobalt_oauth_ops ops;
    ops = *filled;
-   ops.poll = stand_in_poll;
-   ops.typed = stand_in_typed;
    real_attach = filled->attach;
    ops.attach = attach_to_fake;
    cobalt_oauth_set_ops(&ops);
@@ -477,6 +586,28 @@ test_under_the_session(const cobalt_oauth_ops *filled)
    CHECK(wait_job(&r) && r.ok);
    CHECK(!cobalt_session_store_exists());
    CHECK(world.revokes == 1 && strcmp(world.revoked, "REFRESH1") == 0);
+
+   /* A refusal on the phone ends the wait. */
+   start();
+   world.relay = RELAY_DENIED;
+   CHECK(cobalt_session_begin_oauth_direct("alice.example"));
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(strcmp(r.message, "The server refused the sign-in.") == 0);
+   CHECK(world.tokens == 0 && !cobalt_session_store_exists());
+
+   /* The relay's one reply was lost: the typed code signs in. */
+   start();
+   world.relay = RELAY_CONSUMED;
+   CHECK(cobalt_session_begin_oauth_direct("alice.example"));
+   for (int i = 0; i < 1000 && !cobalt_session_code_note()[0]; i++) SDL_Delay(5);
+   CHECK(strstr(cobalt_session_code_note(), "reply was lost") != NULL);
+   char typed[128];
+   typed_string("CODE", typed, sizeof(typed));
+   CHECK(cobalt_session_submit_code(typed));
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(world.takes == 1);
+   CHECK(cobalt_session_begin_logout());
+   CHECK(wait_job(&r) && r.ok);
 
    /* A refused refresh on an ordinary request ends it: a runner that reports
     * its own status (the timeline) and one that does not (a like), with the
@@ -508,8 +639,9 @@ e2e_oauth_wolfram(int *checks, int *failures)
    g_failures = failures;
    static cobalt_oauth_ops ops;
    cobalt_oauth_wolfram_fill(&ops, prepare, NULL);
-   CHECK(ops.poll == NULL && ops.typed == NULL);
+   CHECK(ops.poll != NULL && ops.typed != NULL);
    test_ops(&ops);
+   test_relay(&ops);
    test_ended(&ops);
    test_under_the_session(&ops);
 }

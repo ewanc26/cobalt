@@ -11,7 +11,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 - While a sign-in through an OAuth node waits for you, the TV and GamePad show a QR code to scan along with the link and code, and B (or Cancel) stops waiting. ([#335](https://github.com/ewanc26/cobalt/issues/335))
 
-- Groundwork for OAuth on the console itself: the handle-only flow, the waiting screen with typed-code fallback, storage for its session, revocation on sign-out and the scope list. It does not work yet and is not offered. ([#335](https://github.com/ewanc26/cobalt/issues/335))
+- Groundwork for OAuth on the console itself: the handle-only flow, the waiting screen with its match code and typed-code fallback, the relay client, storage for its session, revocation on sign-out and the scope list. It does not work yet and is not offered. ([#335](https://github.com/ewanc26/cobalt/issues/335))
 
 - Console OAuth, which is not offered yet, now has its client metadata document in `docs/`, ready to be hosted. ([#337](https://github.com/ewanc26/cobalt/issues/337))
 

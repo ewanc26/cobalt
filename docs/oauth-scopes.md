@@ -57,7 +57,7 @@ anything about the published client metadata (it uses the protocol's `localhost`
 development client). The document above is not fetched by that sign-in; the
 check hands it to the same PDS's metadata validator instead.
 
-The relay, callback page and metadata layout are drafted in
-[murmur#46](https://github.com/ewanc26/murmur/pull/46) and are not deployed.
-That draft notes that the protocol limits an untrusted public client's session
+The relay, callback page and metadata layout are described in
+[murmur's `docs/oauth.md`](https://github.com/ewanc26/murmur/blob/main/docs/oauth.md)
+and are not deployed. That document notes that the protocol limits an untrusted public client's session
 to two weeks, so expect to approve the console again at least that often.

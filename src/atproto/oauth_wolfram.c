@@ -10,8 +10,11 @@
 #include <wolfram/agent.h>
 #include <wolfram/auth_client.h>
 #include <wolfram/oauth.h>
+#include <wolfram/oauth/relay.h>
 #include <wolfram/oauth/scope.h>
 #include <wolfram/oauth/signin.h>
+
+#include <SDL.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -20,6 +23,8 @@
 
 /* Every request here names its whole URL; this only has to be a valid base. */
 #define ENTRY "https://plc.directory"
+/* A cancel waits for the relay call in hand. */
+#define RELAY_TIMEOUT_MS 8000
 
 typedef struct {
    cobalt_oauth_prepare_fn prepare;
@@ -42,6 +47,12 @@ typedef struct {
 typedef struct {
    wf_xrpc_client *transport;
    wf_oauth_signin signin;
+   wf_xrpc_client *relay; /* holds no token */
+   /* Zero until the relay says it is rate limiting; then the least time
+    * between asks. */
+   uint32_t backoff_ms, asked_at;
+   /* Holds the authorisation code. Too big for the worker's stack. */
+   wf_oauth_relay_answer answer;
 } sign_in;
 
 /* One of each: these are too big for a console thread's stack. */
@@ -128,6 +139,8 @@ end_sign_in(void *pending)
    wipe(s->signin.state_json); /* the verifier and DPoP private key */
    wf_oauth_signin_free(&s->signin);
    wf_xrpc_client_free(s->transport);
+   wf_xrpc_client_free(s->relay);
+   wf_oauth_relay_answer_wipe(&s->answer);
    free(s);
 }
 
@@ -145,10 +158,13 @@ begin_sign_in(void *ctx, const char *handle, const char *scope,
       return COBALT_OAUTH_FAILED;
    }
    s->transport = connect_to(ENTRY);
-   if (!s->transport) {
+   s->relay = connect_to(WF_OAUTH_RELAY_SERVICE);
+   if (!s->transport || !s->relay) {
       end_sign_in(s);
       return COBALT_OAUTH_FAILED;
    }
+   wf_xrpc_client_set_https_only(s->relay, 1);
+   wf_xrpc_client_set_total_timeout_ms(s->relay, RELAY_TIMEOUT_MS);
 
    wf_oauth_signin_options options;
    memset(&options, 0, sizeof(options));
@@ -162,7 +178,8 @@ begin_sign_in(void *ctx, const char *handle, const char *scope,
       end_sign_in(s);
       return status_of(status);
    }
-   if (!fits(s->signin.authorization_url, sizeof(prompt->url))) {
+   if (!fits(s->signin.authorization_url, sizeof(prompt->url)) ||
+       wf_oauth_match_code(s->signin.state, prompt->code) != WF_OK) {
       end_sign_in(s);
       return COBALT_OAUTH_FAILED;
    }
@@ -173,6 +190,70 @@ begin_sign_in(void *ctx, const char *handle, const char *scope,
                            : 0;
    *pending = s;
    return COBALT_OAUTH_OK;
+}
+
+/* The response the relay or the person gave, for complete() to verify. */
+static cobalt_oauth_status
+fill_response(const sign_in *s, const char *code, const char *issuer,
+              cobalt_oauth_callback *callback)
+{
+   if (!fits(code, sizeof(callback->code)) ||
+       !fits(s->signin.state, sizeof(callback->state)) ||
+       !fits(issuer, sizeof(callback->iss))) {
+      return COBALT_OAUTH_FAILED;
+   }
+   snprintf(callback->code, sizeof(callback->code), "%s", code);
+   snprintf(callback->state, sizeof(callback->state), "%s", s->signin.state);
+   snprintf(callback->iss, sizeof(callback->iss), "%s", issuer);
+   return COBALT_OAUTH_OK;
+}
+
+/* One takeCallback. Cobalt paces the calls; a rate limit slows them more. */
+static cobalt_oauth_status
+poll_relay(void *pending, cobalt_oauth_callback *callback)
+{
+   sign_in *s = pending;
+   if (s->backoff_ms && SDL_GetTicks() - s->asked_at < s->backoff_ms) {
+      return COBALT_OAUTH_PENDING;
+   }
+   const wf_status status = wf_oauth_relay_take(s->relay, s->signin.state, &s->answer);
+   s->asked_at = SDL_GetTicks();
+
+   cobalt_oauth_status result = COBALT_OAUTH_PENDING;
+   if (status != WF_OK) {
+      result = COBALT_OAUTH_TRANSPORT; /* passing: the next ask may work */
+   } else if (s->answer.state == WF_OAUTH_RELAY_CONSUMED) {
+      result = COBALT_OAUTH_REPLY_LOST;
+   } else if (s->answer.state == WF_OAUTH_RELAY_RATE_LIMITED) {
+      uint32_t next = (s->backoff_ms ? s->backoff_ms : WF_OAUTH_RELAY_POLL_INTERVAL_MS) * 2u;
+      s->backoff_ms = next < WF_OAUTH_RELAY_POLL_MAX_INTERVAL_MS
+                         ? next
+                         : WF_OAUTH_RELAY_POLL_MAX_INTERVAL_MS;
+   } else if (s->answer.state == WF_OAUTH_RELAY_COMPLETE) {
+      if (strcmp(s->answer.issuer, s->signin.issuer) != 0) {
+         result = COBALT_OAUTH_FAILED; /* another server's answer */
+      } else if (s->answer.error[0]) {
+         result = COBALT_OAUTH_REJECTED;
+      } else {
+         result = fill_response(s, s->answer.code, s->answer.issuer, callback);
+      }
+   }
+   wf_oauth_relay_answer_wipe(&s->answer);
+   return result;
+}
+
+/* The `<code>.<check>` a person typed from the approval page. */
+static cobalt_oauth_status
+typed_response(void *pending, const char *text, cobalt_oauth_callback *callback)
+{
+   sign_in *s = pending;
+   const wf_status status = wf_oauth_typed_code_check(
+      text, s->signin.state, s->signin.issuer, s->answer.code, sizeof(s->answer.code));
+   const cobalt_oauth_status result =
+      status == WF_OK ? fill_response(s, s->answer.code, s->signin.issuer, callback)
+                      : COBALT_OAUTH_BAD_INPUT;
+   wf_oauth_relay_answer_wipe(&s->answer);
+   return result;
 }
 
 static cobalt_oauth_status
@@ -373,6 +454,8 @@ cobalt_oauth_wolfram_fill(cobalt_oauth_ops *ops, cobalt_oauth_prepare_fn prepare
    the_backend.userdata = userdata;
    ops->ctx = &the_backend;
    ops->begin = begin_sign_in;
+   ops->poll = poll_relay;
+   ops->typed = typed_response;
    ops->complete = complete_sign_in;
    ops->end = end_sign_in;
    ops->attach = attach_session;

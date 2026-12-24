@@ -3,9 +3,8 @@
 /*
  * The console OAuth ops (atproto/oauth_ops.h) over Wolfram's client.
  *
- * NOTHING INSTALLS THEM. poll() and typed() need the relay, whose client is not
- * in Wolfram, so the table filled here has neither and must not be handed to
- * cobalt_oauth_set_ops() (cobalt#336).
+ * NOTHING INSTALLS THEM. The relay poll() asks is not deployed (cobalt#336)
+ * and the client metadata is not hosted (cobalt#337).
  */
 
 #include "atproto/oauth_ops.h"
@@ -22,8 +21,7 @@ extern "C" {
 typedef bool (*cobalt_oauth_prepare_fn)(wf_xrpc_client *transport, void *userdata);
 
 /*
- * Set ctx, begin, complete, end, attach, revoke, detach and ended, leaving the rest of
- * the table alone. One attached session at a time, on one thread.
+ * Set the whole table. One attached session at a time, on one thread.
  */
 void cobalt_oauth_wolfram_fill(cobalt_oauth_ops *ops,
                                cobalt_oauth_prepare_fn prepare, void *userdata);
