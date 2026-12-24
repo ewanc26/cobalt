@@ -299,9 +299,12 @@ function checkClientMetadata(pds, scope) {
   const file = readFileSync(new URL('../../docs/oauth-client-metadata.json', import.meta.url), 'utf8');
   const doc = JSON.parse(file);
   const manager = pds.ctx.oauthProvider.clientManager;
+  /* Where it is to be served: a server refuses a document naming anywhere else. */
+  const hosted = 'https://croft.click/oauth/cobalt/client-metadata.json';
+  if (doc.client_id !== hosted) fail(`client metadata: its client_id is not ${hosted}`);
   const judge = (d) => {
     try {
-      manager.validateClientMetadata(d.client_id, oauthClientMetadataSchema.parse(d));
+      manager.validateClientMetadata(hosted, oauthClientMetadataSchema.parse(d));
       return null;
     } catch (err) {
       return err.message;
@@ -314,7 +317,7 @@ function checkClientMetadata(pds, scope) {
   if (!judge({ ...doc, redirect_uris: ['https://elsewhere.example/callback'] })) {
     fail('client metadata: a redirect to another origin was accepted');
   }
-  return 3;
+  return 4;
 }
 
 /* Calls Cobalt's scope must not reach. */

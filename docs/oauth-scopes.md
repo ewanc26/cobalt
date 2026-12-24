@@ -47,7 +47,8 @@ It needs Node 24 or later; `package-lock.json` fixes every dependency. It passes
 when the whole list is granted and every method and collection in it is tried, every call is refused with `atproto`
 alone and not refused for its scope with the list, the calls that need no
 permission work with `atproto` alone, and an unlisted method, an
-unlisted collection and a video upload are refused. It is run by hand, not in CI,
+unlisted collection and a video upload are refused, and the same PDS accepts the
+metadata document above as served from its `client_id`. It is run by hand, not in CI,
 and its list of calls is written out, so a new call has to be added there too.
 
 It does **not** show that bsky.social or another host behaves the same, that the
@@ -56,7 +57,7 @@ anything about the published client metadata (it uses the protocol's `localhost`
 development client). The document above is not fetched by that sign-in; the
 check hands it to the same PDS's metadata validator instead.
 
-The relay, callback page and client metadata are drafted in
+The relay, callback page and metadata layout are drafted in
 [murmur#46](https://github.com/ewanc26/murmur/pull/46) and are not deployed.
 That draft notes that the protocol limits an untrusted public client's session
 to two weeks, so expect to approve the console again at least that often.

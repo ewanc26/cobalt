@@ -662,7 +662,8 @@ test_signin_oauth_handle(void)
       doc[n] = '\0';
       fclose(f);
    }
-   snprintf(wanted, sizeof(wanted), "\"scope\": \"%s\"", scope);
+   const int len = snprintf(wanted, sizeof(wanted), "\"scope\": \"%s\"", scope);
+   CHECK(len > 0 && len < (int) sizeof(wanted));
    CHECK(strstr(doc, wanted) != NULL);
 }
 
