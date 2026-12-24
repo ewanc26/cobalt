@@ -6,7 +6,7 @@
 // moderation services are one local stub: only the PDS's decision to let a call
 // through is under test. Nothing leaves the machine and no real account is used.
 //
-//   npm install && npm run check
+//   npm ci && npm run check      (Node 24 or later)
 
 import { createHash, randomBytes, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -271,6 +271,28 @@ function calls(did) {
   return out;
 }
 
+/* Calls Cobalt makes that need no permission: they must pass with `atproto` alone. */
+function unscoped(did) {
+  return [
+    { label: 'com.atproto.identity.resolveHandle', method: 'GET', nsid: 'com.atproto.identity.resolveHandle', params: { handle: 'scope-check.test' } },
+    { label: 'com.atproto.repo.getRecord', method: 'GET', nsid: 'com.atproto.repo.getRecord', params: { repo: did, collection: 'app.bsky.actor.profile', rkey: 'self' } },
+    { label: 'com.atproto.server.describeServer', method: 'GET', nsid: 'com.atproto.server.describeServer' },
+  ];
+}
+
+/* Listed permissions that answer to no call Cobalt makes itself. */
+const WANTED_BY_THE_PDS = new Set(['app.bsky.feed.getFeedSkeleton']);
+
+/* Every method and collection in the list has a call above, so nothing is listed untried. */
+function untried(scope, made) {
+  const tried = new Set(WANTED_BY_THE_PDS);
+  for (const call of made) {
+    tried.add(call.nsid);
+    if (/Record$/.test(call.nsid) && call.body) tried.add(JSON.parse(call.body).collection);
+  }
+  return [...scope.matchAll(/(?:lxm=|repo:|rpc:)([\w.]+)/g)].map((m) => m[1]).filter((n) => !tried.has(n));
+}
+
 /* Calls Cobalt's scope must not reach. */
 function outside(did) {
   const json = (nsid, body) => ({ method: 'POST', nsid, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -331,6 +353,15 @@ try {
       console.log(`note ${call.label}: ${withAll.status} ${withAll.json.error}: ${withAll.json.message}`);
     }
   }
+  for (const call of unscoped(account.did)) {
+    checks++;
+    const r = await run(server.url, bare, call);
+    /* getRecord reads the profile the calls above wrote. */
+    if (r.status !== 200) fail(`${call.label}: ${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
+  }
+  checks++;
+  const missing = untried(scope, calls(account.did));
+  if (missing.length) fail(`listed but never tried: ${missing.join(' ')}`);
   for (const call of outside(account.did)) {
     checks++;
     const r = await run(server.url, full, call);

@@ -93,4 +93,3 @@ __pycache__/
 
 # tools/oauth-scope-check is installed where it is run.
 tools/oauth-scope-check/node_modules/
-tools/oauth-scope-check/package-lock.json

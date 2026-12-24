@@ -36,11 +36,13 @@ signs in to a throwaway account with this list through PAR, consent and the
 token exchange, and makes each call Cobalt makes.
 
 ```sh
-cd tools/oauth-scope-check && npm install && npm run check
+cd tools/oauth-scope-check && npm ci && npm run check
 ```
 
-It passes when the whole list is granted, every call is refused with `atproto`
-alone and not refused for its scope with the list, and an unlisted method, an
+It needs Node 24 or later; `package-lock.json` fixes every dependency. It passes
+when the whole list is granted and every method and collection in it is tried, every call is refused with `atproto`
+alone and not refused for its scope with the list, the calls that need no
+permission work with `atproto` alone, and an unlisted method, an
 unlisted collection and a video upload are refused. It is run by hand, not in CI,
 and its list of calls is written out, so a new call has to be added there too.
 
