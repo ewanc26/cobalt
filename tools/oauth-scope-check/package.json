@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "description": "Signs in to a local reference PDS with Cobalt's OAuth scope and tries every call Cobalt makes.",
+  "engines": { "node": ">=24" },
   "scripts": { "check": "node check.mjs" },
   "dependencies": {
     "@atproto/dev-env": "0.10.3",
