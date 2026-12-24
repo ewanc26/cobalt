@@ -93,7 +93,10 @@ typedef struct {
     * key, push the request. On OK, *pending holds them until end(). */
    cobalt_oauth_status (*begin)(void *ctx, const char *handle, const char *scope,
                                 cobalt_oauth_prompt *prompt, void **pending);
-   /* Ask the relay once. Cobalt calls this every three seconds; return
+   /* A relay client that is given the link's lifetime ends the wait on it: give
+    * it none, since Cobalt only warns at that point (session_auth.c).
+    *
+    * Ask the relay once. Cobalt calls this every three seconds; return
     * PENDING without asking while backing off from a rate limit. */
    cobalt_oauth_status (*poll)(void *pending, cobalt_oauth_callback *callback);
    /* The same response from what the user typed instead. The format of that
