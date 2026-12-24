@@ -714,6 +714,31 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
    COBALT_LOGI("session: resumed as %s", g_session.handle);
 }
 
+/* Anything signing out left on the card is said, after whatever the message
+ * already says. */
+static void
+say_left(cobalt_job_result *r, cobalt_sign_out_result signed_out)
+{
+   const char *left = NULL;
+   switch (signed_out) {
+      case COBALT_SIGN_OUT_LEGACY_HELD:
+         left = "An older sign-in on the card was left: its owner could not be checked.";
+         break;
+      case COBALT_SIGN_OUT_LEGACY_UNSAFE:
+         left = "An older sign-in on the card could not be locked and may come back: see the README.";
+         break;
+      case COBALT_SIGN_OUT_FAILED:
+         left = "The saved sign-in could not be erased from the SD card.";
+         break;
+      case COBALT_SIGN_OUT_DONE:
+      default:
+         return;
+   }
+   char said[sizeof(r->message)];
+   snprintf(said, sizeof(said), "%s", r->message[0] ? r->message : "Signed out.");
+   cobalt_session_set_message(r, "%s %s", said, left);
+}
+
 void
 cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
 {
@@ -738,7 +763,7 @@ cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
       cobalt_session_teardown_agent();
    }
 
-   cobalt_session_store_clear();
+   const cobalt_sign_out_result signed_out = cobalt_session_store_sign_out();
 
    SDL_LockMutex(g_session.lock);
    g_session.handle[0] = '\0';
@@ -773,6 +798,7 @@ cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
       cobalt_session_set_message(r, "Signed out here, but the server was not told. Remove "
                                     "Cobalt from your account's connected apps.");
    }
+   say_left(r, signed_out);
    COBALT_LOGI("session: signed out");
 }
 

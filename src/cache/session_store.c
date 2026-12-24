@@ -135,7 +135,7 @@ random_bytes(unsigned char *out, size_t len, const char *purpose)
 
 /* Load the per-installation key, creating it on first use. */
 static bool
-device_key(unsigned char key[DEVICE_KEY_SIZE])
+device_key(unsigned char key[DEVICE_KEY_SIZE], bool create)
 {
    char path[COBALT_PATH_MAX];
    if (!data_file(path, sizeof(path), DEVICE_KEY_FILE)) {
@@ -152,9 +152,13 @@ device_key(unsigned char key[DEVICE_KEY_SIZE])
       if (exact) {
          return true;
       }
-      COBALT_LOGW("session store: %s is not %d bytes — regenerating", path,
+      COBALT_LOGW("session store: %s is not %d bytes", path,
                   DEVICE_KEY_SIZE);
       wipe(key, DEVICE_KEY_SIZE);
+   }
+
+   if (!create) {
+      return false;
    }
 
    if (!random_bytes(key, DEVICE_KEY_SIZE, "cobalt.device.key")) {
@@ -393,7 +397,7 @@ read_session_file(const char *path, cobalt_stored_session *out)
    }
 
    unsigned char key[DEVICE_KEY_SIZE];
-   if (!device_key(key)) {
+   if (!device_key(key, false)) {
       goto done;
    }
 
@@ -518,7 +522,7 @@ cobalt_session_store_save(const cobalt_stored_session *session)
    }
 
    unsigned char key[DEVICE_KEY_SIZE];
-   if (!device_key(key)) {
+   if (!device_key(key, true)) {
       return false;
    }
 
@@ -668,8 +672,10 @@ shred(const char *path)
    return remove(path) == 0;
 }
 
-bool
-cobalt_session_store_clear(void)
+/* This user's own files. `keep_key` leaves device.key for an older session
+ * that only it can open. */
+static bool
+clear_own(bool keep_key)
 {
    char session_path[COBALT_PATH_MAX];
    char key_path[COBALT_PATH_MAX];
@@ -683,17 +689,44 @@ cobalt_session_store_clear(void)
    bool ok = shred(session_path);
    char tmp_path[COBALT_PATH_MAX];
    ok = data_file(tmp_path, sizeof(tmp_path), SESSION_TMP_FILE) && shred(tmp_path) && ok;
-   ok = shred(key_path) && ok;
-
-   /* An older build's copy that is still waiting to be adopted would be moved
-    * in on a later boot and sign this user back in. */
-   if (cobalt_userdata_adoption_pending() &&
-       cobalt_data_path(session_path, sizeof(session_path), SESSION_FILE) &&
-       cobalt_data_path(key_path, sizeof(key_path), DEVICE_KEY_FILE)) {
-      ok = shred(session_path) && ok;
-      ok = shred(key_path) && ok;
-   }
+   ok = (keep_key || shred(key_path)) && ok;
 
    COBALT_LOGI("session store: cleared (%s)", ok ? "ok" : "with errors");
    return ok;
+}
+
+bool
+cobalt_session_store_clear(void)
+{
+   return clear_own(cobalt_userdata_key_seals_legacy());
+}
+
+cobalt_sign_out_result
+cobalt_session_store_sign_out(void)
+{
+   /* With no folder nothing was read or saved, so there is nothing to wipe. */
+   if (cobalt_userdata_status() != COBALT_USERDATA_READY) {
+      return COBALT_SIGN_OUT_DONE;
+   }
+   const cobalt_legacy_signin legacy = cobalt_userdata_legacy_sign_out();
+   bool ok = clear_own(legacy != COBALT_LEGACY_OWNED &&
+                       cobalt_userdata_key_seals_legacy());
+
+   if (legacy == COBALT_LEGACY_OWNED) {
+      static const char *const NAMES[] = { SESSION_FILE, SESSION_FILE ".tmp",
+                                           DEVICE_KEY_FILE };
+      char path[COBALT_PATH_MAX];
+      for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+         ok = cobalt_data_path(path, sizeof(path), NAMES[i]) && shred(path) && ok;
+      }
+   }
+   cobalt_userdata_refresh_held();
+
+   if (legacy == COBALT_LEGACY_UNSAFE) {
+      return COBALT_SIGN_OUT_LEGACY_UNSAFE;
+   }
+   if (!ok) {
+      return COBALT_SIGN_OUT_FAILED;
+   }
+   return legacy == COBALT_LEGACY_HELD ? COBALT_SIGN_OUT_LEGACY_HELD : COBALT_SIGN_OUT_DONE;
 }

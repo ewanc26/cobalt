@@ -22,6 +22,7 @@
 #include "atproto/feeds.h"
 #include "input/input.h"
 #include "../../wolfram/test/mock_pds.h"
+#include "util/paths.h"
 #include "util/userdata.h"
 
 void cobalt_test_set_root(const char *path);
@@ -1989,6 +1990,32 @@ test_console_oauth(const char *svc)
    CHECK(!cobalt_session_store_exists());
    CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_OUT);
    mock.revoke_status = COBALT_OAUTH_OK;
+
+   /* An older sign-in whose owner cannot be checked is left, and said. */
+   {
+      const char *root = cobalt_data_root();
+      char before[512];
+      snprintf(before, sizeof(before), "%s", root);
+      char cmd[2048];
+      snprintf(cmd, sizeof(cmd),
+               "rm -rf '%s/held' && mkdir -p '%s/held/users' && "
+               "printf garbage > '%s/held/users/legacy-claim' && "
+               "printf older > '%s/held/session.dat'",
+               before, before, before, before);
+      CHECK(system(cmd) == 0);
+      char held[600];
+      snprintf(held, sizeof(held), "%s/held", before);
+      cobalt_test_set_root(held);
+      CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
+      CHECK(cobalt_session_begin_logout());
+      CHECK(wait_job(&r) && r.ok);
+      CHECK(strstr(r.message, "Signed out. An older sign-in on the card was left") != NULL);
+      char older[700];
+      snprintf(older, sizeof(older), "%s/session.dat", held);
+      CHECK(access(older, F_OK) == 0);
+      cobalt_test_set_root(before);
+      CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
+   }
 
    /* A typed code that hits a dead network or a dead request says which. */
    SDL_AtomicSet(&mock.approve, 0);
