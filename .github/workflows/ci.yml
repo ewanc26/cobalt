@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ewanc26/wolfram
-          ref: v0.57.0
+          ref: ee8819dbd5ed33db6897cd816b37b92e318076b6
           path: wolfram
       - name: Install host dependencies
         run: |
@@ -122,7 +122,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ewanc26/wolfram
-          ref: v0.57.0
+          ref: ee8819dbd5ed33db6897cd816b37b92e318076b6
           path: wolfram
       - name: Install extra dependencies
         run: |
