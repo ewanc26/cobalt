@@ -23,6 +23,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 - Console OAuth, which is not offered yet: if the server ends the sign-in while Cobalt is running, the saved session is now deleted and you are asked to sign in again. A post you were writing is kept in Drafts. ([#344](https://github.com/ewanc26/cobalt/pull/344))
 
+- Console OAuth, which is not offered yet: the waiting screen now says when a sign-in link you have not opened has expired. ([#344](https://github.com/ewanc26/cobalt/pull/344))
+
 - The permission list for console OAuth, which is not offered yet, left out what a PDS needs to serve a custom feed. ([#338](https://github.com/ewanc26/cobalt/issues/338))
 
 - On the GamePad the sign-in form ran off the bottom of the screen, hiding the Sign in button's lower half and every error message. ([#340](https://github.com/ewanc26/cobalt/pull/340))

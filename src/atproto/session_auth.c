@@ -394,11 +394,17 @@ set_code_note(const char *note)
 
 /* Wait for the relay or a typed code. */
 static cobalt_oauth_status
-await_callback(const cobalt_oauth_ops *ops, void *pending, 
+await_callback(const cobalt_oauth_ops *ops, void *pending, long url_expires_in,
                cobalt_oauth_callback *callback)
 {
    const uint32_t started = SDL_GetTicks();
    uint32_t next_poll = started;
+   /* The link's lifetime limits opening it, not approving: someone already on
+    * the approval page must not be cut off, so say so and keep waiting. */
+   uint32_t link_ms = 0;
+   if (url_expires_in > 0 && url_expires_in < (long) (OAUTH_WAIT_MS / 1000u)) {
+      link_ms = (uint32_t) url_expires_in * 1000u;
+   }
    bool relay_spent = false; /* it will only say "collected" from now on */
    for (;;) {
       if (auth_cancelled()) {
@@ -425,6 +431,15 @@ await_callback(const cobalt_oauth_ops *ops, void *pending,
       const uint32_t now = SDL_GetTicks();
       if (now - started >= OAUTH_WAIT_MS) {
          return COBALT_OAUTH_EXPIRED;
+      }
+      if (link_ms && now - started >= link_ms) {
+         link_ms = 0; /* said once, and never over another note */
+         SDL_LockMutex(g_session.lock);
+         if (!g_session.code_note[0]) {
+            snprintf(g_session.code_note, sizeof(g_session.code_note), "%s",
+                     "Link not opened yet? It has expired: press B and start again.");
+         }
+         SDL_UnlockMutex(g_session.lock);
       }
       if (!relay_spent && (int32_t) (now - next_poll) >= 0) {
          const cobalt_oauth_status st = ops->poll(pending, callback);
@@ -531,7 +546,7 @@ cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r
    static cobalt_stored_session session;
    memset(&callback, 0, sizeof(callback));
    memset(&session, 0, sizeof(session));
-   st = await_callback(ops, pending, &callback);
+   st = await_callback(ops, pending, prompt.expires_in, &callback);
    if (st == COBALT_OAUTH_OK) {
       st = ops->complete(pending, &callback, &session);
    }

@@ -1736,6 +1736,8 @@ static struct {
    char token[32];
 } mock;
 
+static long mock_link_seconds;
+
 static cobalt_oauth_status
 mock_begin(void *ctx, const char *handle, const char *scope,
            cobalt_oauth_prompt *prompt, void **pending)
@@ -1747,6 +1749,7 @@ mock_begin(void *ctx, const char *handle, const char *scope,
             "https://auth.example.com/authorize?request_uri=urn:x:1");
    snprintf(prompt->short_url, sizeof prompt->short_url, "https://x.test/go");
    snprintf(prompt->code, sizeof prompt->code, "WXYZ");
+   prompt->expires_in = mock_link_seconds;
    *pending = &mock;
    return COBALT_OAUTH_OK;
 }
@@ -1883,6 +1886,35 @@ run_app_job(cobalt_app *app)
    static const cobalt_input none;
    for (int i = 0; i < 2000 && cobalt_session_busy(); i++) SDL_Delay(5);
    cobalt_app_update(app, &none, SDL_GetTicks());
+}
+
+/* A link's lifetime limits opening it: it is said, and the wait goes on. */
+static void
+test_link_expiry(void)
+{
+   cobalt_job_result r;
+   SDL_AtomicSet(&mock.approve, 0);
+   mock_link_seconds = 1;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_prompt());
+   CHECK(cobalt_session_code_note()[0] == '\0');
+   for (int i = 0; i < 600 && !cobalt_session_code_note()[0]; i++) SDL_Delay(5);
+   CHECK(strstr(cobalt_session_code_note(), "Link not opened yet?") != NULL);
+   CHECK(cobalt_session_busy());
+   SDL_AtomicSet(&mock.approve, 1);
+   CHECK(wait_job(&r) && r.ok);
+
+   /* It does not talk over what was already said. */
+   SDL_AtomicSet(&mock.approve, 0);
+   mock.poll_status = COBALT_OAUTH_REPLY_LOST;
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_prompt());
+   SDL_Delay(1500);
+   CHECK(strstr(cobalt_session_code_note(), "reply was lost") != NULL);
+   cobalt_session_cancel_sign_in();
+   CHECK(wait_job(&r) && !r.ok);
+   mock.poll_status = COBALT_OAUTH_PENDING;
+   mock_link_seconds = 0;
 }
 
 /* A session the server has ended is deleted by whichever job finds out. */
@@ -2169,6 +2201,7 @@ test_console_oauth(const char *svc)
    (void) rmdir(blocked);
    CHECK(!cobalt_session_store_exists());
 
+   test_link_expiry();
    test_ended_session();
 
    SDL_AtomicSet(&mock.approve, 0);

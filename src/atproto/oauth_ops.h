@@ -61,6 +61,8 @@ typedef struct {
    /* The match code the approval page must also show, so that nobody approves
     * a sign-in that is not in front of them; may be "". */
    char code[COBALT_OAUTH_CODE_MAX];
+   /* Seconds the server takes a first visit to `url` for; 0 if unknown. */
+   long expires_in;
 } cobalt_oauth_prompt;
 
 /* The authorisation response. complete() verifies state and iss. */

@@ -13,6 +13,7 @@
 #include <wolfram/oauth/scope.h>
 #include <wolfram/oauth/signin.h>
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -166,6 +167,10 @@ begin_sign_in(void *ctx, const char *handle, const char *scope,
       return COBALT_OAUTH_FAILED;
    }
    snprintf(prompt->url, sizeof(prompt->url), "%s", s->signin.authorization_url);
+   prompt->expires_in = s->signin.url_expires_in > 0 &&
+                              s->signin.url_expires_in <= INT32_MAX
+                           ? (long) s->signin.url_expires_in
+                           : 0;
    *pending = s;
    return COBALT_OAUTH_OK;
 }

@@ -274,6 +274,7 @@ test_ops(cobalt_oauth_ops *ops)
                     &pending) == COBALT_OAUTH_OK);
    CHECK(strncmp(prompt.url, "https://auth.example/authorize?", 31) == 0);
    CHECK(strcmp(world.scope, cobalt_oauth_scope()) == 0);
+   CHECK(prompt.expires_in == 90);
    /* The match code and short address are the relay's; none yet. */
    CHECK(prompt.code[0] == '\0' && prompt.short_url[0] == '\0');
    if (pending) {
