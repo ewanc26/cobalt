@@ -21,7 +21,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
-- Console OAuth, which is not offered yet: if the server ends the sign-in while Cobalt is running, the saved session is now deleted and you are asked to sign in again. A post you were writing is kept in Drafts. ([#344](https://github.com/ewanc26/cobalt/pull/344))
+- Console OAuth, which is not offered yet: if the server ends the sign-in while Cobalt is running, the saved session is now deleted and you are asked to sign in again. A text post you were writing is kept in Drafts; a thread or a post with an image cannot be, and Cobalt says so. ([#344](https://github.com/ewanc26/cobalt/pull/344))
 
 - Console OAuth, which is not offered yet: the waiting screen now says when a sign-in link you have not opened has expired. ([#344](https://github.com/ewanc26/cobalt/pull/344))
 

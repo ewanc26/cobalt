@@ -1963,6 +1963,24 @@ test_ended_session(void)
    CHECK(draft && strcmp(draft->text, "still here") == 0);
    cobalt_drafts_remove(&app->drafts, drafts);
 
+   /* One that cannot be a draft stays on screen, and the reason is the
+    * session's, not the draft's. */
+   SDL_AtomicSet(&mock_over, 0);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   run_app_job(app);
+   run_app_job(app); /* the timeline the sign-in starts */
+   SDL_AtomicSet(&mock_over, 1);
+   app->screen = COBALT_SCREEN_COMPOSE;
+   snprintf(app->compose.text, sizeof app->compose.text, "with a picture");
+   snprintf(app->compose.attach_path, sizeof app->compose.attach_path, "x.png");
+   CHECK(cobalt_session_begin_post(app->compose.text, "", "", "", "", 0, "", ""));
+   run_app_job(app);
+   CHECK(app->screen == COBALT_SCREEN_COMPOSE);
+   CHECK_STR(app->compose.text, "with a picture");
+   CHECK_STR(app->notice, "Your sign-in is no longer valid. This post is not saved.");
+   CHECK(app->drafts.count == drafts);
+   app->compose.attach_path[0] = '\0';
+
    /* A queued post goes back in the queue. */
    SDL_AtomicSet(&mock_over, 0);
    CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));

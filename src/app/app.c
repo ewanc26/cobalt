@@ -562,7 +562,10 @@ handle_session_ended(cobalt_app *app, const cobalt_job_result *result)
    if (app->screen == COBALT_SCREEN_COMPOSE && app->compose.text[0]) {
       compose_save_draft(app);
       if (app->screen == COBALT_SCREEN_COMPOSE) {
-         return; /* it could not be saved: leave it where it was typed */
+         /* It could not be saved, so it stays where it was typed. Why the
+          * draft failed matters less than why the post did. */
+         set_notice(app, "Your sign-in is no longer valid. This post is not saved.", true);
+         return;
       }
       set_notice(app, "Your sign-in is no longer valid. The post is saved in Drafts.", true);
    } else {
