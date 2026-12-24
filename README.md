@@ -259,7 +259,8 @@ replaced or signed out of, if it is still on the card. Leave
 If signing out says a sign-in could not be erased, turn the console off and
 delete `session.dat`, `session.dat.tmp` and `device.key` from
 `sd:/wiiu/apps/cobalt/users/<n>/`, where `<n>` is the number on the Profile row in
-Diagnostics, and from `sd:/wiiu/apps/cobalt/` if they are there.
+Diagnostics. Delete them from `sd:/wiiu/apps/cobalt/` too, unless someone has used
+an older version since the upgrade, because those files may then be theirs.
 
 A sign-in that an earlier version writes after the take-over, for example after
 going back to it, is not moved or wiped by later versions. Delete those files by

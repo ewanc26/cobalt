@@ -345,7 +345,9 @@ signin_waiting(void)
 static bool
 has_own_signin(void)
 {
-   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE };
+   /* Not the temporary file: a half-finished take-over leaves one of those
+    * with the session it belongs to still to move. */
+   static const char *const NAMES[] = { SESSION_FILE };
    char path[COBALT_PATH_MAX];
    for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
       if (profile_path(path, sizeof(path), s_profile, NAMES[i]) &&
@@ -562,6 +564,7 @@ cobalt_userdata_supersede_legacy(void)
          if (!refuse_mine()) {
             COBALT_LOGW("userdata: the replaced older sign-in could not be marked");
          }
+         cobalt_userdata_refresh_held();
          return;
       }
    }

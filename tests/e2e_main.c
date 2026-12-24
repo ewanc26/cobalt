@@ -26,6 +26,14 @@
 #include "util/userdata.h"
 
 void cobalt_test_set_root(const char *path);
+
+static int
+refuse_all_renames(const char *from, const char *to)
+{
+   (void) from;
+   (void) to;
+   return -1;
+}
 #include <wolfram/actor_prefs_typed.h>
 #include <wolfram/feed_typed.h>
 #include <wolfram/labeler_typed.h>
@@ -2013,6 +2021,33 @@ test_console_oauth(const char *svc)
       char older[700];
       snprintf(older, sizeof(older), "%s/session.dat", held);
       CHECK(access(older, F_OK) == 0);
+      cobalt_test_set_root(before);
+      CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
+   }
+
+   /* A sign-in that is kept replaces an older one still waiting to move. */
+   {
+      char before[512];
+      snprintf(before, sizeof(before), "%s", cobalt_data_root());
+      char cmd[2048];
+      snprintf(cmd, sizeof(cmd),
+               "rm -rf '%s/kept' && mkdir -p '%s/kept' && "
+               "printf older > '%s/kept/session.dat'", before, before, before);
+      CHECK(system(cmd) == 0);
+      char kept[600];
+      snprintf(kept, sizeof(kept), "%s/kept", before);
+      cobalt_test_set_root(kept);
+      cobalt_userdata_set_rename_for_test(refuse_all_renames);
+      CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
+      cobalt_userdata_set_rename_for_test(NULL);
+      char mark[700];
+      snprintf(mark, sizeof(mark), "%s/users/0/legacy-refused", kept);
+      CHECK(access(mark, F_OK) != 0);
+      CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+      CHECK(wait_job(&r) && r.ok);
+      CHECK(access(mark, F_OK) == 0);
+      CHECK(cobalt_session_begin_logout());
+      CHECK(wait_job(&r) && r.ok);
       cobalt_test_set_root(before);
       CHECK(cobalt_userdata_init(0x80000001u) == COBALT_USERDATA_READY);
    }
