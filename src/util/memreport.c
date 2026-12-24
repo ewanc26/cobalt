@@ -107,6 +107,10 @@ cobalt_mem_log(const char *when)
    }
    char line[160];
    cobalt_mem_format(&s, line, sizeof(line));
+   if (s.capacity == 0) {
+      COBALT_LOGI("heap (%s): %s, arena unknown", when, line);
+      return;
+   }
    COBALT_LOGI("heap (%s): %s, arena " MIB_FMT, when, line, MIB(s.capacity));
 }
 
