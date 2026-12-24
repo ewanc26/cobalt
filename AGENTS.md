@@ -958,7 +958,7 @@ Three decisions shape the code, and changing any of them changes the console beh
 
 Lifecycle is owned by `src/app/live_sync.c`, called once a frame from `main.c`: the stream runs only while foregrounded, signed in (a DID is set) and the Live updates setting is on. `main.c` also stops it at `SDL_APP_WILLENTERBACKGROUND` and joins it before session shutdown. The follow list is fetched once per sign-in; a refused begin is retried, an empty list is not re-requested. A hard failure parks the thread as `COBALT_LIVE_PAUSED` rather than retrying in a loop, and the timeline falls back to manual refresh. Transient disconnects are Wolfram's to reconnect with its own backoff.
 
-The stream's transport needs Wolfram's `wf_websocket_connect_with_tls` (CA bundle and handshake RNG; a console has neither a system trust store nor an entropy source of its own), so Cobalt requires Wolfram 0.50.0 or later, and CI pins it in `wolfram.ref` and both checkouts in `.github/workflows/ci.yml`.
+The stream's transport needs Wolfram's `wf_websocket_connect_with_tls` (CA bundle and handshake RNG; a console has neither a system trust store nor an entropy source of its own), so the stream needs Wolfram 0.50.0 or later. Console sign-in needs more: `wolfram/oauth/signin.h`, which no release has yet, so CI pins a commit in `wolfram.ref` and both checkouts in `.github/workflows/ci.yml`.
 
 Not verified on a console: the TLS handshake to `jetstream2.us-east.bsky.network`, reconnect after a dropped stream, and the timing of the auto-refresh against live traffic. `make -C tests check`, `linkcheck` and `snapshot` cover the logic and layout; `build-wiiu` links the RPX.
 
