@@ -9,8 +9,9 @@
  * table is all Cobalt asks for; whatever implements it is installed once with
  * cobalt_oauth_set_ops().
  *
- * The relay and the typed string it expects are drafted in ewanc26/murmur#46
- * (docs/oauth.md); neither is deployed.
+ * The relay and the typed string it expects are described in ewanc26/murmur
+ * (docs/oauth.md), and Wolfram has their client (wolfram/oauth/relay.h). The
+ * relay is not deployed.
  *
  * NOTHING INSTALLS IT YET. Until something does, the handle sign-in button is
  * not shown, and app-password and OAuth-node sign-in are unaffected. The tests
@@ -30,7 +31,12 @@
 extern "C" {
 #endif
 
-/* Each holds the longest the drafted relay allows, plus the terminator. */
+/* Cobalt's public client: docs/oauth-client-metadata.json, which says the same.
+ * Not hosted yet (cobalt#337). */
+#define COBALT_OAUTH_CLIENT_ID "https://croft.click/oauth/cobalt/client-metadata.json"
+#define COBALT_OAUTH_REDIRECT_URI "https://croft.click/oauth/cobalt/callback"
+
+/* Each holds the longest the relay allows, plus the terminator. */
 #define COBALT_OAUTH_AUTH_CODE_MAX 513
 #define COBALT_OAUTH_STATE_MAX 129
 
@@ -53,9 +59,12 @@ typedef struct {
     * only the text (wolfram/qr.h). */
    char url[COBALT_OAUTH_URL_MAX];
    char short_url[COBALT_OAUTH_URL_MAX]; /* typed by hand if scanning fails; may be "" */
-   /* The match code the approval page must also show, so that nobody approves
-    * a sign-in that is not in front of them; may be "". */
+   /* The match code the callback page shows after approval, before anything is
+    * sent, so that nobody sends a sign-in that is not in front of them; may
+    * be "". The server's approval page does not show it. */
    char code[COBALT_OAUTH_CODE_MAX];
+   /* Seconds the server takes a first visit to `url` for; 0 if unknown. */
+   long expires_in;
 } cobalt_oauth_prompt;
 
 /* The authorisation response. complete() verifies state and iss. */
@@ -86,7 +95,10 @@ typedef struct {
     * key, push the request. On OK, *pending holds them until end(). */
    cobalt_oauth_status (*begin)(void *ctx, const char *handle, const char *scope,
                                 cobalt_oauth_prompt *prompt, void **pending);
-   /* Ask the relay once. Cobalt calls this every three seconds; return
+   /* A relay client that is given the link's lifetime ends the wait on it: give
+    * it none, since Cobalt only warns at that point (session_auth.c).
+    *
+    * Ask the relay once. Cobalt calls this every three seconds; return
     * PENDING without asking while backing off from a rate limit. */
    cobalt_oauth_status (*poll)(void *pending, cobalt_oauth_callback *callback);
    /* The same response from what the user typed instead. The format of that
@@ -112,6 +124,10 @@ typedef struct {
     * on the thread that made the agent's requests or, at exit, after it has
     * stopped. */
    void (*detach)(void *ctx);
+   /* Asked after a failed job on the attached session: true only when the
+    * server has refused it for good, so it must be deleted. A network or
+    * server error is false. May ask the server. May be NULL. */
+   bool (*ended)(void *ctx);
 } cobalt_oauth_ops;
 
 /* NULL removes it. The table is not copied, and must outlive its use. Call

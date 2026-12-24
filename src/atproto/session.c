@@ -272,11 +272,8 @@ cobalt_session_cycle_post_lang(void)
 {
    g_session.post_lang = (g_session.post_lang + 1) % POST_LANG_COUNT;
    save_post_lang();
-#ifdef COBALT_HAS_WOLFRAM
-   if (g_session.wf) {
-      wf_agent_set_post_langs(g_session.wf, POST_LANGS[g_session.post_lang]);
-   }
-#endif
+   /* The agent is the worker's, which can free it at any time: run_job() gives
+    * it the choice before the next job. */
 }
 
 #ifdef COBALT_HAS_WOLFRAM
@@ -295,7 +292,10 @@ cobalt_session_describe_failure(cobalt_job_result *r, wf_status status, cobalt_j
       cobalt_session_set_message(r, "Out of memory.");
       return;
    }
-   switch (wf_failure_classify(status, 0, NULL)) {
+   const wf_failure_kind failure = wf_failure_classify(status, 0, NULL);
+   g_session.job_unreachable = failure == WF_FAIL_NETWORK || failure == WF_FAIL_TLS ||
+                               failure == WF_FAIL_TIMEOUT;
+   switch (failure) {
       case WF_FAIL_NETWORK:
       case WF_FAIL_TLS:
          cobalt_session_set_message(r, "Could not reach the server. Check the console's "
@@ -467,6 +467,11 @@ run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *sta
    r.kind = kind;
 
 #ifdef COBALT_HAS_WOLFRAM
+   g_session.job_unreachable = false;
+   if (g_session.wf &&
+       wf_agent_set_post_langs(g_session.wf, cobalt_session_post_lang()) != WF_OK) {
+      COBALT_LOGW("session: could not set the post language");
+   }
    switch (kind) {
       case COBALT_JOB_LOGIN:  cobalt_session_run_login(in, &r, state);  break;
       case COBALT_JOB_OAUTH:  cobalt_session_run_oauth(in, &r, state);  break;
@@ -569,6 +574,15 @@ run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *sta
       case COBALT_JOB_LIST_REMOVE_MEMBER: cobalt_session_run_list_remove_member(in, &r, state); break;
       case COBALT_JOB_NONE:
       default:                                           break;
+   }
+   /* Any request can be the one the server refuses the session on, and not
+    * every runner keeps its status, so ask here. Not after signing in or out,
+    * which settle the session themselves, nor when the failure was described as
+    * the network's. */
+   if (!r.ok && !g_session.job_unreachable && kind != COBALT_JOB_LOGIN &&
+       kind != COBALT_JOB_OAUTH && kind != COBALT_JOB_OAUTH_DIRECT &&
+       kind != COBALT_JOB_RESUME && kind != COBALT_JOB_LOGOUT) {
+      cobalt_session_check_ended(&r, state);
    }
 #else
    (void) in;

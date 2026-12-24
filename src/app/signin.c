@@ -474,16 +474,17 @@ draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
          y += cobalt_font_line_height(r, COBALT_FONT_HEADING) + m->gap;
          if (direct) {
             y += cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION,
-                                          "Only approve if your phone shows the same code.",
+                                          "After approving, check your phone shows this code.",
                                           text_x, y, text_w, 2, COBALT_COLOUR_TEXT) + m->gap;
          }
       }
-      cobalt_draw_text(r, COBALT_FONT_CAPTION, "Waiting for approval...", text_x, y,
-                       COBALT_COLOUR_TEXT_DIM);
-      y += line;
+      /* A note takes this line: the GamePad has no room for both. */
       if (note[0] && !note_above) {
          cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION, note, text_x, y, text_w, 2,
                                   COBALT_COLOUR_ERROR);
+      } else {
+         cobalt_draw_text(r, COBALT_FONT_CAPTION, "Waiting for approval...", text_x, y,
+                          COBALT_COLOUR_TEXT_DIM);
       }
    }
 

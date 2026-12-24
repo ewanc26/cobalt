@@ -112,8 +112,9 @@ For networked AT Protocol features, you need one of two ways to sign in:
 OAuth on the console itself (scan a QR code, approve on your phone, the console
 keeps its own tokens) is being built in
 [#335](https://github.com/ewanc26/cobalt/issues/335) and **does not work yet**:
-Cobalt has the screens and the storage, but no build includes the protocol code
-behind them, so the button for it is not shown.
+Cobalt has the screens, the storage and the sign-in code, but the relay that
+brings your approval back to the console is not deployed and nothing turns the
+sign-in on, so the button for it is not shown.
 
 ## Installing
 
