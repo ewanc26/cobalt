@@ -4771,16 +4771,23 @@ test_memreport(void)
    CHECK(cobalt_mem_sample_now(&s));
    CHECK(s.used == n.in_use);
    CHECK(s.free == n.capacity - n.in_use);
-   /* The free run at the end plus what malloc has not claimed, less slack. */
-   CHECK(s.block == n.capacity - n.claimed + n.top_chunk - 8u * 1024u);
+   /* What malloc has not claimed is the larger run; the two do not add. */
+   CHECK(s.block == n.capacity - n.claimed - 8u * 1024u);
    cobalt_mem_format(&s, line, sizeof(line));
-   CHECK_STR(line, "used 48.5, free 463.5, block >= 451.9, peak 48.5 MiB");
+   CHECK_STR(line, "used 48.5, free 463.5, block >= 447.9, peak 48.5 MiB");
 
    /* The peak stays when use falls. */
    n.in_use = 8u * mib;
    cobalt_test_set_heap(&n);
    CHECK(cobalt_mem_sample_now(&s));
    CHECK(s.peak_used == 48u * mib + mib / 2);
+
+   /* Nearly all claimed: the free run at the end is the larger one. */
+   n.claimed = 500u * mib;
+   n.top_chunk = 200u * mib;
+   cobalt_test_set_heap(&n);
+   CHECK(cobalt_mem_sample_now(&s));
+   CHECK(s.block == n.top_chunk - 8u * 1024u);
 
    /* With no arena size, only what malloc holds can be spoken for. */
    n.capacity = 0;

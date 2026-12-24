@@ -36,12 +36,15 @@ cobalt_mem_sample_now(cobalt_mem_sample *out)
 
    out->used = n.in_use;
 
+   /* A request is met by the free run at the end of the claimed part or by new
+    * arena: newlib asks sbrk for the whole of it, so the two do not add. */
    size_t run = n.top_chunk;
    if (n.capacity != 0 && n.capacity >= n.claimed && n.capacity >= n.in_use) {
       out->capacity = n.capacity;
       out->free = n.capacity - n.in_use;
-      /* The run at the end of the claimed part continues into the rest. */
-      run += n.capacity - n.claimed;
+      if (n.capacity - n.claimed > run) {
+         run = n.capacity - n.claimed;
+      }
    } else {
       out->free = n.free_in_claimed;
    }
