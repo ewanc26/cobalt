@@ -652,6 +652,18 @@ test_signin_oauth_handle(void)
    CHECK(strstr(scope, "&lxm=app.bsky.feed.getFeedSkeleton&") != NULL);
    CHECK(strstr(scope, "transition:") == NULL);
    CHECK(strchr(scope, '#') == NULL);
+
+   /* The document to be hosted asks for the same list, to the byte. */
+   static char doc[8192], wanted[4096];
+   FILE *f = fopen("../docs/oauth-client-metadata.json", "rb");
+   CHECK(f != NULL);
+   if (f) {
+      const size_t n = fread(doc, 1, sizeof(doc) - 1, f);
+      doc[n] = '\0';
+      fclose(f);
+   }
+   snprintf(wanted, sizeof(wanted), "\"scope\": \"%s\"", scope);
+   CHECK(strstr(doc, wanted) != NULL);
 }
 
 /* --- keyboard --- */
