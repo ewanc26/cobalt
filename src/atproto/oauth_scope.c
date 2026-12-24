@@ -19,7 +19,8 @@ cobalt_oauth_get_ops(void)
 /*
  * One entry per thing Cobalt does (docs/oauth-scopes.md). Add a call that needs
  * a new one here, in that file and in the hosted client metadata together.
- * Not yet tried against a real authorisation server.
+ * Tried against the reference PDS running locally, not bsky.social:
+ * tools/oauth-scope-check.
  */
 #define APPVIEW "&aud=did:web:api.bsky.app%23bsky_appview"
 #define CHAT "&aud=did:web:api.bsky.chat%23bsky_chat"
@@ -50,6 +51,9 @@ static const char SCOPE[] =
    "&lxm=app.bsky.feed.getFeed"
    "&lxm=app.bsky.feed.getFeedGenerator"
    "&lxm=app.bsky.feed.getFeedGenerators"
+   /* Cobalt never calls this: the PDS wants it beside getFeed, which it
+    * serves by asking the feed generator for the skeleton. */
+   "&lxm=app.bsky.feed.getFeedSkeleton"
    "&lxm=app.bsky.feed.getLikes"
    "&lxm=app.bsky.feed.getPostThread"
    "&lxm=app.bsky.feed.getPosts"

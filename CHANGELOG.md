@@ -19,6 +19,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- The permission list for console OAuth, which is not offered yet, left out what a PDS needs to serve a custom feed. ([#338](https://github.com/ewanc26/cobalt/issues/338))
+
 - On the GamePad the sign-in form ran off the bottom of the screen, hiding the Sign in button's lower half and every error message. ([#340](https://github.com/ewanc26/cobalt/pull/340))
 
 - Signing out also removes a temporary session file left by an interrupted save, and an interrupted save is now finished on the next start instead of losing the sign-in. ([#340](https://github.com/ewanc26/cobalt/pull/340))

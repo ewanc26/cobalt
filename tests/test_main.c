@@ -632,6 +632,9 @@ test_signin_oauth_handle(void)
    CHECK(strncmp(scope, "atproto ", 8) == 0);
    CHECK(strstr(scope, " blob:image/*") != NULL);
    CHECK(strstr(scope, " repo:app.bsky.feed.post") != NULL);
+   /* A custom feed needs both, or the PDS refuses it. */
+   CHECK(strstr(scope, "&lxm=app.bsky.feed.getFeed&") != NULL);
+   CHECK(strstr(scope, "&lxm=app.bsky.feed.getFeedSkeleton&") != NULL);
    CHECK(strstr(scope, "transition:") == NULL);
    CHECK(strchr(scope, '#') == NULL);
 }
