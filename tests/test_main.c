@@ -4799,6 +4799,9 @@ test_memreport(void)
    CHECK(s.block == 0);
    cobalt_mem_format(&s, line, sizeof(line));
    CHECK(strstr(line, "(claimed only)") != NULL);
+   cobalt_test_log_capture_start();
+   cobalt_mem_log("test");
+   CHECK(strstr(cobalt_test_log_capture_stop(), "arena unknown") != NULL);
 
    /* A nonsense size is treated as unknown rather than wrapping round. */
    n.capacity = mib;
