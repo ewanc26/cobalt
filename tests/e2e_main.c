@@ -1981,6 +1981,24 @@ test_ended_session(void)
    CHECK(app->drafts.count == drafts);
    app->compose.attach_path[0] = '\0';
 
+   /* Nor is a thread dropped while the box for its next post is still empty.
+    * Any job can be the one that finds the session over. */
+   SDL_AtomicSet(&mock_over, 0);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   run_app_job(app);
+   run_app_job(app); /* the timeline the sign-in starts */
+   SDL_AtomicSet(&mock_over, 1);
+   app->screen = COBALT_SCREEN_COMPOSE;
+   app->compose.text[0] = '\0';
+   app->compose.thread_count = 1;
+   CHECK(cobalt_session_begin_like("at://did:plc:abc/app.bsky.feed.post/1", "bafy1"));
+   run_app_job(app);
+   CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_OUT);
+   CHECK(app->screen == COBALT_SCREEN_COMPOSE);
+   CHECK(app->compose.thread_count == 1);
+   CHECK_STR(app->notice, "Your sign-in is no longer valid. This post is not saved.");
+   app->compose.thread_count = 0;
+
    /* A queued post goes back in the queue. */
    SDL_AtomicSet(&mock_over, 0);
    CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));

@@ -559,7 +559,10 @@ handle_session_ended(cobalt_app *app, const cobalt_job_result *result)
    app->imageview.open = false;
    forget_account_views(app);
    app->selected = 1;
-   if (app->screen == COBALT_SCREEN_COMPOSE && app->compose.text[0]) {
+   /* A thread or a picture can be all there is: the text box is then empty. */
+   if (app->screen == COBALT_SCREEN_COMPOSE &&
+       (app->compose.text[0] || app->compose.thread_count > 0 ||
+        app->compose.attach_path[0])) {
       compose_save_draft(app);
       if (app->screen == COBALT_SCREEN_COMPOSE) {
          /* It could not be saved, so it stays where it was typed. Why the
