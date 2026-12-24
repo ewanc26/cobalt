@@ -433,9 +433,10 @@ await_callback(const cobalt_oauth_ops *ops, void *pending, long url_expires_in,
          return COBALT_OAUTH_EXPIRED;
       }
       if (link_ms && now - started >= link_ms) {
-         link_ms = 0; /* said once, and never over another note */
          SDL_LockMutex(g_session.lock);
+         /* Never over another note: said once that one has gone. */
          if (!g_session.code_note[0]) {
+            link_ms = 0;
             snprintf(g_session.code_note, sizeof(g_session.code_note), "%s",
                      "Link not opened yet? It has expired: press B and start again.");
          }
