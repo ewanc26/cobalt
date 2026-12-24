@@ -447,7 +447,7 @@ await_callback(const cobalt_oauth_ops *ops, void *pending, long url_expires_in,
          /* A dropped poll is not the end: the relay is asked again, and the
           * code can still be typed. */
          if (st == COBALT_OAUTH_REPLY_LOST) {
-            set_code_note("The reply was lost. Type the code your phone shows.");
+            set_code_note("The reply was lost. Type the code your phone shows, or press B if you declined.");
             relay_spent = true;
          } else if (st != COBALT_OAUTH_PENDING && st != COBALT_OAUTH_TRANSPORT) {
             return st;
@@ -548,6 +548,10 @@ cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_result *r
    memset(&callback, 0, sizeof(callback));
    memset(&session, 0, sizeof(session));
    st = await_callback(ops, pending, prompt.expires_in, &callback);
+   /* Cancelled while the answer was on its way: ask for no tokens. */
+   if (st == COBALT_OAUTH_OK && auth_cancelled()) {
+      st = COBALT_OAUTH_PENDING;
+   }
    if (st == COBALT_OAUTH_OK) {
       st = ops->complete(pending, &callback, &session);
    }

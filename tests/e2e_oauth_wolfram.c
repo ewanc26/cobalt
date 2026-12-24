@@ -43,6 +43,7 @@ static struct {
    int relay; /* what the relay answers, below */
    int takes;
    int relay_authorised; /* a take that carried a token */
+   int cancel_on_take; /* B pressed while the answer is on its way */
 } world;
 
 enum {
@@ -110,6 +111,7 @@ handler(void *userdata, const char *method, const char *url,
          if (SDL_strcasecmp(headers[i].name, "Authorization") == 0) world.relay_authorised++;
       }
       world.takes++;
+      if (world.cancel_on_take) cobalt_session_cancel_sign_in();
       switch (world.relay) {
          case RELAY_PENDING:
             return reply(out, 200, "{\"status\":\"pending\"}");
@@ -594,6 +596,14 @@ test_under_the_session(const cobalt_oauth_ops *filled)
    CHECK(wait_job(&r) && !r.ok);
    CHECK(strcmp(r.message, "The server refused the sign-in.") == 0);
    CHECK(world.tokens == 0 && !cobalt_session_store_exists());
+
+   /* Cancelled with the code already coming back: nothing is exchanged. */
+   start();
+   world.cancel_on_take = 1;
+   CHECK(cobalt_session_begin_oauth_direct("alice.example"));
+   CHECK(wait_job(&r) && !r.ok);
+   CHECK(strcmp(r.message, "Sign-in was cancelled.") == 0);
+   CHECK(world.takes == 1 && world.tokens == 0 && !cobalt_session_store_exists());
 
    /* The relay's one reply was lost: the typed code signs in. */
    start();
