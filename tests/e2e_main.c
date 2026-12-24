@@ -1944,7 +1944,10 @@ test_ended_session(void)
    CHECK(app != NULL);
    if (!app) return;
    app->resume_attempted = true;
-   const unsigned drafts = app->drafts.count;
+   /* An earlier run's drafts and queue are still on the "card". */
+   memset(&app->drafts, 0, sizeof app->drafts);
+   memset(&app->queue, 0, sizeof app->queue);
+   const unsigned drafts = 0;
    SDL_AtomicSet(&mock_over, 1);
    const int detaches = SDL_AtomicGet(&mock.detaches);
    app->screen = COBALT_SCREEN_COMPOSE;
@@ -1996,8 +1999,43 @@ test_ended_session(void)
    CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_OUT);
    CHECK(app->screen == COBALT_SCREEN_COMPOSE);
    CHECK(app->compose.thread_count == 1);
+   CHECK(app->compose_return == COBALT_SCREEN_HOME);
    CHECK_STR(app->notice, "Your sign-in is no longer valid. This post is not saved.");
    app->compose.thread_count = 0;
+
+   /* A queued send that finds it, under a new post being written. */
+   SDL_AtomicSet(&mock_over, 0);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   run_app_job(app);
+   run_app_job(app);
+   SDL_AtomicSet(&mock_over, 1);
+   app->screen = COBALT_SCREEN_COMPOSE;
+   snprintf(app->compose.text, sizeof app->compose.text, "half written");
+   snprintf(app->queue_inflight.text, sizeof app->queue_inflight.text, "queued");
+   app->queue_send_pending = true;
+   const unsigned waiting = app->queue.count;
+   CHECK(cobalt_session_begin_post("queued", "", "", "", "", 0, "", ""));
+   run_app_job(app);
+   CHECK(app->screen == COBALT_SCREEN_HOME);
+   CHECK(app->queue.count == waiting + 1);
+   CHECK(app->drafts.count == drafts + 1);
+   draft = cobalt_drafts_get(&app->drafts, drafts);
+   CHECK(draft && strcmp(draft->text, "half written") == 0);
+   cobalt_drafts_remove(&app->drafts, drafts);
+   cobalt_post_queue_discard(&app->queue, waiting);
+
+   /* An unsent chat message cannot be kept, and is not dropped silently. */
+   SDL_AtomicSet(&mock_over, 0);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   run_app_job(app);
+   run_app_job(app);
+   SDL_AtomicSet(&mock_over, 1);
+   snprintf(app->chat_view.reply, sizeof app->chat_view.reply, "see you");
+   CHECK(cobalt_session_begin_like("at://did:plc:abc/app.bsky.feed.post/1", "bafy1"));
+   run_app_job(app);
+   CHECK(app->screen == COBALT_SCREEN_HOME);
+   CHECK_STR(app->notice,
+             "Your sign-in is no longer valid. Your unsent message is not saved.");
 
    /* A queued post goes back in the queue. */
    SDL_AtomicSet(&mock_over, 0);

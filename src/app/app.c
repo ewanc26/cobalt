@@ -549,28 +549,37 @@ forget_account_views(cobalt_app *app)
 
 /*
  * The server ended the session under whatever was running. The job's own case
- * has already run, so a queued post is back in the queue. A post still in the
- * composer is kept as a draft, since "New post" would start it afresh.
+ * has already run, so a queued post is back in the queue. `composing` says the
+ * composer was up before that, as a queued send moves off it: what is in it is
+ * kept as a draft, since "New post" would start it afresh.
  */
 static void
-handle_session_ended(cobalt_app *app, const cobalt_job_result *result)
+handle_session_ended(cobalt_app *app, const cobalt_job_result *result,
+                     bool composing)
 {
    app->popup.open = false;
    app->imageview.open = false;
+   const bool unsent = app->chat_view.reply[0] != '\0';
    forget_account_views(app);
    app->selected = 1;
    /* A thread or a picture can be all there is: the text box is then empty. */
-   if (app->screen == COBALT_SCREEN_COMPOSE &&
+   if (composing &&
        (app->compose.text[0] || app->compose.thread_count > 0 ||
         app->compose.attach_path[0])) {
+      app->screen = COBALT_SCREEN_COMPOSE;
       compose_save_draft(app);
       if (app->screen == COBALT_SCREEN_COMPOSE) {
+         /* Where B leads must not be a screen of the account that has gone. */
+         app->compose_return = COBALT_SCREEN_HOME;
          /* It could not be saved, so it stays where it was typed. Why the
           * draft failed matters less than why the post did. */
          set_notice(app, "Your sign-in is no longer valid. This post is not saved.", true);
          return;
       }
       set_notice(app, "Your sign-in is no longer valid. The post is saved in Drafts.", true);
+   } else if (unsent) {
+      set_notice(app, "Your sign-in is no longer valid. Your unsent message is not saved.",
+                 true);
    } else {
       set_notice(app, result->message, true);
    }
@@ -1088,9 +1097,10 @@ app_update_inner(cobalt_app *app, const cobalt_input *in, uint32_t now_ms)
    cobalt_job_result result;
    if (cobalt_session_poll(&result)) {
       COBALT_LOGI("app: job %d finished ok=%d", (int) result.kind, (int) result.ok);
+      const bool composing = app->screen == COBALT_SCREEN_COMPOSE;
       handle_job_result(app, &result);
       if (result.session_ended) {
-         handle_session_ended(app, &result);
+         handle_session_ended(app, &result, composing);
       }
    }
 
