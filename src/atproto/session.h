@@ -144,6 +144,9 @@ typedef struct {
    bool thread_muted;
    /* COBALT_JOB_BOOKMARK: the state now in effect. */
    bool bookmarked;
+   /* The server ended the console OAuth session during this job: it has been
+    * deleted and nobody is signed in. `ok` is false and `message` says so. */
+   bool session_ended;
    /* Written for the user, not for a log: says what happened and what to do
     * about it. Empty on success. */
    char message[COBALT_MESSAGE_MAX];

@@ -117,6 +117,10 @@ typedef struct {
     * on the thread that made the agent's requests or, at exit, after it has
     * stopped. */
    void (*detach)(void *ctx);
+   /* Asked after a failed job on the attached session: true only when the
+    * server has refused it for good, so it must be deleted. A network or
+    * server error is false. May ask the server. May be NULL. */
+   bool (*ended)(void *ctx);
 } cobalt_oauth_ops;
 
 /* NULL removes it. The table is not copied, and must outlive its use. Call

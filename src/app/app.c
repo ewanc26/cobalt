@@ -527,6 +527,50 @@ cobalt_app_update_queue(cobalt_app *app, const cobalt_input *in)
    }
 }
 
+/* Reset the screens that showed the account that is no longer signed in. */
+static void
+forget_account_views(cobalt_app *app)
+{
+   cobalt_signin_init(&app->signin);
+   cobalt_timeline_init(&app->timeline);
+   cobalt_timeline_init(&app->bookmarks);
+   cobalt_thread_view_init(&app->thread);
+   cobalt_notify_view_init(&app->notify);
+   cobalt_messages_view_init(&app->messages);
+   cobalt_chat_thread_view_init(&app->chat_view);
+   cobalt_profile_view_init(&app->profile);
+   cobalt_graph_view_init(&app->graph);
+   cobalt_search_view_init(&app->search);
+   cobalt_lists_view_init(&app->lists);
+   cobalt_feed_discovery_view_init(&app->feed_discovery);
+   cobalt_starter_pack_view_init(&app->starter_pack);
+   app->feed_back = COBALT_SCREEN_FEEDS;
+}
+
+/*
+ * The server ended the session under whatever was running. The job's own case
+ * has already run, so a queued post is back in the queue. A post still in the
+ * composer is kept as a draft, since "New post" would start it afresh.
+ */
+static void
+handle_session_ended(cobalt_app *app, const cobalt_job_result *result)
+{
+   app->popup.open = false;
+   app->imageview.open = false;
+   forget_account_views(app);
+   app->selected = 1;
+   if (app->screen == COBALT_SCREEN_COMPOSE && app->compose.text[0]) {
+      compose_save_draft(app);
+      if (app->screen == COBALT_SCREEN_COMPOSE) {
+         return; /* it could not be saved: leave it where it was typed */
+      }
+      set_notice(app, "Your sign-in is no longer valid. The post is saved in Drafts.", true);
+   } else {
+      set_notice(app, result->message, true);
+   }
+   app->screen = COBALT_SCREEN_HOME;
+}
+
 static void
 handle_job_result(cobalt_app *app, const cobalt_job_result *result)
 {
@@ -588,20 +632,7 @@ handle_job_result(cobalt_app *app, const cobalt_job_result *result)
          /* The message is there when the server could not be told. */
          set_notice(app, result->message[0] ? result->message : "Signed out.",
                     result->message[0] != '\0');
-         cobalt_signin_init(&app->signin);
-         cobalt_timeline_init(&app->timeline);
-   cobalt_timeline_init(&app->bookmarks);
-   cobalt_thread_view_init(&app->thread);
-   cobalt_notify_view_init(&app->notify);
-   cobalt_messages_view_init(&app->messages);
-   cobalt_chat_thread_view_init(&app->chat_view);
-   cobalt_profile_view_init(&app->profile);
-   cobalt_graph_view_init(&app->graph);
-   cobalt_search_view_init(&app->search);
-   cobalt_lists_view_init(&app->lists);
-   cobalt_feed_discovery_view_init(&app->feed_discovery);
-   cobalt_starter_pack_view_init(&app->starter_pack);
-   app->feed_back = COBALT_SCREEN_FEEDS;
+         forget_account_views(app);
          app->screen = COBALT_SCREEN_HOME;
          app->selected = 1;
          break;
@@ -1052,6 +1083,9 @@ app_update_inner(cobalt_app *app, const cobalt_input *in, uint32_t now_ms)
    if (cobalt_session_poll(&result)) {
       COBALT_LOGI("app: job %d finished ok=%d", (int) result.kind, (int) result.ok);
       handle_job_result(app, &result);
+      if (result.session_ended) {
+         handle_session_ended(app, &result);
+      }
    }
 
    /*

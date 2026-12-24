@@ -6,6 +6,7 @@
  * requests, and the failure paths that keep the last good page. Not run by
  * `make test`; see `make e2e`.
  */
+#include "app/app_internal.h"
 #include "app/chat_thread.h"
 #include "app/messages.h"
 #include "e2e_oauth_wolfram.h"
@@ -1842,9 +1843,19 @@ mock_detach(void *ctx)
    SDL_AtomicAdd(&mock.detaches, 1);
 }
 
+static SDL_atomic_t mock_over, mock_asked;
+
+static bool
+mock_ended(void *ctx)
+{
+   (void) ctx;
+   SDL_AtomicAdd(&mock_asked, 1);
+   return SDL_AtomicGet(&mock_over) != 0;
+}
+
 static const cobalt_oauth_ops MOCK_OPS = {
    NULL, mock_begin, mock_poll, mock_typed, mock_complete, mock_end,
-   mock_attach, mock_revoke, mock_detach,
+   mock_attach, mock_revoke, mock_detach, mock_ended,
 };
 
 static bool
@@ -1863,6 +1874,97 @@ stored_is(cobalt_session_kind kind, const char *refresh)
    cobalt_stored_session s;
    return cobalt_session_store_load(&s) && s.kind == kind &&
           (!refresh || strcmp(kind == COBALT_SESSION_OAUTH ? s.session_json : s.refresh_jwt, refresh) == 0);
+}
+
+/* Run the app until the session's job has been handled. */
+static void
+run_app_job(cobalt_app *app)
+{
+   static const cobalt_input none;
+   for (int i = 0; i < 2000 && cobalt_session_busy(); i++) SDL_Delay(5);
+   cobalt_app_update(app, &none, SDL_GetTicks());
+}
+
+/* A session the server has ended is deleted by whichever job finds out. */
+static void
+test_ended_session(void)
+{
+   cobalt_job_result r;
+   SDL_AtomicSet(&mock.approve, 1);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && r.ok);
+
+   /* A job that works does not ask. */
+   SDL_AtomicSet(&mock_asked, 0);
+   CHECK(cobalt_session_begin_timeline(false));
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(SDL_AtomicGet(&mock_asked) == 0);
+
+   /* A failure that is not the session's keeps it. */
+   CHECK(cobalt_session_begin_like("at://did:plc:abc/app.bsky.feed.post/1", "bafy1"));
+   CHECK(wait_job(&r) && !r.ok && !r.session_ended);
+   CHECK(SDL_AtomicGet(&mock_asked) == 1);
+   CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_IN);
+   CHECK(cobalt_session_store_exists());
+
+   /* The app: a post being written is kept as a draft, not lost. */
+   cobalt_app *app = cobalt_app_create();
+   CHECK(app != NULL);
+   if (!app) return;
+   app->resume_attempted = true;
+   const unsigned drafts = app->drafts.count;
+   SDL_AtomicSet(&mock_over, 1);
+   const int detaches = SDL_AtomicGet(&mock.detaches);
+   app->screen = COBALT_SCREEN_COMPOSE;
+   snprintf(app->compose.text, sizeof app->compose.text, "still here");
+   CHECK(cobalt_session_begin_post(app->compose.text, "", "", "", "", 0, "", ""));
+   run_app_job(app);
+   CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_OUT);
+   CHECK(!cobalt_session_store_exists());
+   CHECK_STR(cobalt_session_handle(), "");
+   CHECK_STR(cobalt_session_did(), "");
+   CHECK(cobalt_session_feed()->count == 0);
+   CHECK(SDL_AtomicGet(&mock.detaches) == detaches + 1);
+   CHECK(app->screen == COBALT_SCREEN_HOME);
+   CHECK(app->drafts.count == drafts + 1);
+   const cobalt_draft *draft = cobalt_drafts_get(&app->drafts, drafts);
+   CHECK(draft && strcmp(draft->text, "still here") == 0);
+   cobalt_drafts_remove(&app->drafts, drafts);
+
+   /* A queued post goes back in the queue. */
+   SDL_AtomicSet(&mock_over, 0);
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   run_app_job(app);
+   run_app_job(app); /* the timeline the sign-in starts */
+   const unsigned queued = app->queue.count;
+   SDL_AtomicSet(&mock_over, 1);
+   snprintf(app->queue_inflight.text, sizeof app->queue_inflight.text, "queued");
+   app->queue_send_pending = true;
+   CHECK(cobalt_session_begin_post("queued", "", "", "", "", 0, "", ""));
+   run_app_job(app);
+   CHECK(app->queue.count == queued + 1);
+   CHECK(!app->queue_send_pending);
+   CHECK(app->screen == COBALT_SCREEN_HOME);
+   cobalt_post_queue_discard(&app->queue, queued);
+   cobalt_app_destroy(app);
+   SDL_AtomicSet(&mock_over, 0);
+
+   /* A server that was not reached is not asked about the session. */
+   char pds[sizeof mock.pds];
+   snprintf(pds, sizeof pds, "%s", mock.pds);
+   snprintf(mock.pds, sizeof mock.pds, "http://127.0.0.1:1");
+   CHECK(cobalt_session_begin_oauth_direct("ewancroft.uk"));
+   CHECK(wait_job(&r) && r.ok);
+   SDL_AtomicSet(&mock_asked, 0);
+   SDL_AtomicSet(&mock_over, 1);
+   CHECK(cobalt_session_begin_timeline(false));
+   CHECK(wait_job(&r) && !r.ok && !r.session_ended);
+   CHECK(SDL_AtomicGet(&mock_asked) == 0);
+   CHECK(cobalt_session_store_exists());
+   SDL_AtomicSet(&mock_over, 0);
+   snprintf(mock.pds, sizeof mock.pds, "%s", pds);
+   CHECK(cobalt_session_begin_logout());
+   CHECK(wait_job(&r) && r.ok);
 }
 
 static void
@@ -2066,6 +2168,8 @@ test_console_oauth(const char *svc)
    CHECK(SDL_AtomicGet(&mock.revokes) == 1);
    (void) rmdir(blocked);
    CHECK(!cobalt_session_store_exists());
+
+   test_ended_session();
 
    SDL_AtomicSet(&mock.approve, 0);
    cobalt_oauth_set_ops(NULL);

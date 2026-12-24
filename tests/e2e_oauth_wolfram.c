@@ -12,6 +12,7 @@
 #include "atproto/session.h"
 #include "cache/session_store.h"
 
+#include <wolfram/agent.h>
 #include <wolfram/identity.h>
 #include <wolfram/oauth/clock.h>
 
@@ -24,6 +25,7 @@
 static int *g_checks, *g_failures;
 #define CHECK(c) do { ++*g_checks; if (!(c)) { ++*g_failures; \
    printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+#define CHECK_STR_EMPTY(a) CHECK((a)[0] == '\0')
 
 static struct {
    int offline;
@@ -31,6 +33,8 @@ static struct {
    int no_refresh_token;
    int expires_in;
    int narrow; /* grant less than asked */
+   int token_down; /* the token endpoint answers 500 */
+   int xrpc_status; /* what the data server answers; 0 is 200 */
    int tokens, revokes;
    char state[COBALT_OAUTH_STATE_MAX];
    char scope[4096];
@@ -135,7 +139,19 @@ handler(void *userdata, const char *method, const char *url,
                    "{\"request_uri\":\"urn:ietf:params:oauth:request_uri:x\","
                    "\"expires_in\":90}");
    }
+   if (strstr(url, "/xrpc/")) {
+      if (world.xrpc_status == 401) {
+         return reply(out, 401, "{\"error\":\"InvalidToken\"}");
+      }
+      if (world.xrpc_status) {
+         return reply(out, world.xrpc_status, "{\"error\":\"InvalidRequest\"}");
+      }
+      return reply(out, 200, "{\"did\":\"did:plc:alice\",\"feed\":[]}");
+   }
    if (strstr(url, "/token")) {
+      if (world.token_down) {
+         return reply(out, 500, "{\"error\":\"server_error\"}");
+      }
       if (world.refuse_token) {
          return reply(out, 400, "{\"error\":\"invalid_grant\"}");
       }
@@ -371,6 +387,41 @@ test_ops(cobalt_oauth_ops *ops)
    cobalt_oauth_wolfram_fill(ops, prepare, NULL);
 }
 
+/* Only the server refusing the grant says the session is over. */
+static void
+test_ended(const cobalt_oauth_ops *ops)
+{
+   static cobalt_stored_session session;
+   start();
+   CHECK(!ops->ended(ops->ctx)); /* nothing attached */
+   CHECK(sign_in(ops, &session) == COBALT_OAUTH_OK);
+   wf_agent *agent = wf_agent_new(session.service);
+   CHECK(ops->attach(ops->ctx, agent, &session, keep, NULL) == COBALT_OAUTH_OK);
+   CHECK(!ops->ended(ops->ctx));
+   world.xrpc_status = 403;
+   CHECK(!ops->ended(ops->ctx));
+   world.xrpc_status = 500;
+   CHECK(!ops->ended(ops->ctx));
+   world.offline = 1;
+   CHECK(!ops->ended(ops->ctx));
+   world.offline = 0;
+
+   /* The access token is refused: the refresh decides. */
+   world.xrpc_status = 401;
+   world.token_down = 1;
+   CHECK(!ops->ended(ops->ctx));
+   world.token_down = 0;
+   card_full = true;
+   CHECK(!ops->ended(ops->ctx));
+   card_full = false;
+   CHECK(!ops->ended(ops->ctx)); /* refreshes; still 401 is not the session's */
+   world.refuse_token = 1;
+   CHECK(ops->ended(ops->ctx));
+   wf_agent_free(agent);
+   ops->detach(ops->ctx);
+   card_full = false;
+}
+
 static bool
 wait_job(cobalt_job_result *r)
 {
@@ -381,6 +432,21 @@ wait_job(cobalt_job_result *r)
    return false;
 }
 
+static cobalt_oauth_status (*real_attach)(void *, void *, const cobalt_stored_session *,
+                                          cobalt_oauth_persist_fn, void *);
+
+/* The real attach, then the agent's own requests answered by the fake server. */
+static cobalt_oauth_status
+attach_to_fake(void *ctx, void *agent, const cobalt_stored_session *session,
+               cobalt_oauth_persist_fn persist, void *userdata)
+{
+   const cobalt_oauth_status st = real_attach(ctx, agent, session, persist, userdata);
+   if (st == COBALT_OAUTH_OK) {
+      wf_xrpc_set_handler(wf_agent_get_xrpc_client(agent), handler, NULL);
+   }
+   return st;
+}
+
 /* The same ops under Cobalt's session: sign in, save, sign out. */
 static void
 test_under_the_session(const cobalt_oauth_ops *filled)
@@ -389,6 +455,8 @@ test_under_the_session(const cobalt_oauth_ops *filled)
    ops = *filled;
    ops.poll = stand_in_poll;
    ops.typed = stand_in_typed;
+   real_attach = filled->attach;
+   ops.attach = attach_to_fake;
    cobalt_oauth_set_ops(&ops);
    start();
 
@@ -408,6 +476,27 @@ test_under_the_session(const cobalt_oauth_ops *filled)
    CHECK(wait_job(&r) && r.ok);
    CHECK(!cobalt_session_store_exists());
    CHECK(world.revokes == 1 && strcmp(world.revoked, "REFRESH1") == 0);
+
+   /* A refused refresh on an ordinary request ends it: a runner that reports
+    * its own status (the timeline) and one that does not (a like), with the
+    * access token refused by the server or merely run out. */
+   for (int i = 0; i < 3; i++) {
+      start();
+      world.expires_in = i == 2 ? 2 : 3600;
+      CHECK(cobalt_session_begin_oauth_direct("alice.example"));
+      CHECK(wait_job(&r) && r.ok);
+      if (i == 2) SDL_Delay(3100);
+      else world.xrpc_status = 401;
+      world.refuse_token = 1;
+      if (i == 0) CHECK(cobalt_session_begin_timeline(false));
+      else CHECK(cobalt_session_begin_like(
+              "at://did:plc:alice/app.bsky.feed.post/1", "bafy1"));
+      CHECK(wait_job(&r) && !r.ok && r.session_ended);
+      CHECK(strstr(r.message, "no longer valid") != NULL);
+      CHECK(cobalt_session_state() == COBALT_AUTH_SIGNED_OUT);
+      CHECK(!cobalt_session_store_exists());
+      CHECK_STR_EMPTY(cobalt_session_handle());
+   }
    cobalt_oauth_set_ops(NULL);
 }
 
@@ -420,5 +509,6 @@ e2e_oauth_wolfram(int *checks, int *failures)
    cobalt_oauth_wolfram_fill(&ops, prepare, NULL);
    CHECK(ops.poll == NULL && ops.typed == NULL);
    test_ops(&ops);
+   test_ended(&ops);
    test_under_the_session(&ops);
 }

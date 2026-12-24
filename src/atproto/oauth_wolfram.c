@@ -317,6 +317,26 @@ attach_session(void *ctx, void *agent, const cobalt_stored_session *session,
    return status_of(status);
 }
 
+/*
+ * Wolfram keeps no record of a refused session, so ask the server with the
+ * cheapest authenticated call. Only WF_ERR_AUTH says it is over
+ * (wolfram/auth_client.h): not status_of(), which counts other refusals too.
+ */
+static bool
+session_ended(void *ctx)
+{
+   backend *b = ctx;
+   if (!b->auth) {
+      return false;
+   }
+   wf_response response;
+   memset(&response, 0, sizeof(response));
+   const wf_status status = wf_auth_client_query(
+      b->auth, "com.atproto.server.getSession", NULL, &response);
+   wf_response_free(&response);
+   return status == WF_ERR_AUTH;
+}
+
 static cobalt_oauth_status
 revoke_session(void *ctx, const cobalt_stored_session *session)
 {
@@ -353,6 +373,7 @@ cobalt_oauth_wolfram_fill(cobalt_oauth_ops *ops, cobalt_oauth_prepare_fn prepare
    ops->attach = attach_session;
    ops->revoke = revoke_session;
    ops->detach = detach_session;
+   ops->ended = session_ended;
 }
 
 #endif /* COBALT_HAS_WOLFRAM */

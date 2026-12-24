@@ -394,7 +394,7 @@ set_code_note(const char *note)
 
 /* Wait for the relay or a typed code. */
 static cobalt_oauth_status
-await_callback(const cobalt_oauth_ops *ops, void *pending,
+await_callback(const cobalt_oauth_ops *ops, void *pending, 
                cobalt_oauth_callback *callback)
 {
    const uint32_t started = SDL_GetTicks();
@@ -714,32 +714,10 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
    COBALT_LOGI("session: resumed as %s", g_session.handle);
 }
 
-void
-cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
+/* Drop what was loaded for the account that is no longer signed in. */
+static void
+forget_account(void)
 {
-   /* While the credentials are still on the card. An OAuth session that
-    * cannot be read back cannot be revoked, and that is not success. */
-   static cobalt_stored_session stored;
-   const bool loaded = cobalt_session_store_load(&stored);
-   const bool revoked = loaded ? revoke_session(&stored) : !g_session.oauth_session;
-   memset(&stored, 0, sizeof(stored));
-
-   if (g_session.wf && g_session.oauth_session) {
-      cobalt_session_teardown_agent();
-   } else if (g_session.wf) {
-      /* Best effort. Wolfram clears the local session either way, and a user
-       * who asked to sign out must end up signed out even if the PDS is
-       * unreachable — so a failure here is logged, not surfaced. */
-      wf_status status = wf_agent_logout(g_session.wf);
-      if (status != WF_OK) {
-         COBALT_LOGW("session: deleteSession failed (%d) — clearing locally anyway",
-                     (int) status);
-      }
-      cobalt_session_teardown_agent();
-   }
-
-   cobalt_session_store_clear();
-
    SDL_LockMutex(g_session.lock);
    g_session.handle[0] = '\0';
    g_session.did[0] = '\0';
@@ -766,6 +744,54 @@ cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
    g_session.follow_actor[0] = '\0';
    cobalt_actor_list_reset(&g_session.search);
    SDL_UnlockMutex(g_session.lock);
+}
+
+void
+cobalt_session_check_ended(cobalt_job_result *r, cobalt_auth_state *state)
+{
+   const cobalt_oauth_ops *ops = cobalt_oauth_get_ops();
+   if (!g_session.oauth_session || !g_session.wf || !ops || !ops->ended ||
+       !ops->ended(ops->ctx)) {
+      return;
+   }
+   COBALT_LOGW("session: the server ended the OAuth session");
+   /* Nothing to revoke: the server has already refused it. */
+   cobalt_session_teardown_agent();
+   cobalt_session_store_clear();
+   forget_account();
+   *state = COBALT_AUTH_SIGNED_OUT;
+   r->ok = false;
+   r->session_ended = true;
+   cobalt_session_set_message(r, "Your sign-in is no longer valid. Sign in again.");
+}
+
+void
+cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state)
+{
+   /* While the credentials are still on the card. An OAuth session that
+    * cannot be read back cannot be revoked, and that is not success. */
+   static cobalt_stored_session stored;
+   const bool loaded = cobalt_session_store_load(&stored);
+   const bool revoked = loaded ? revoke_session(&stored) : !g_session.oauth_session;
+   memset(&stored, 0, sizeof(stored));
+
+   if (g_session.wf && g_session.oauth_session) {
+      cobalt_session_teardown_agent();
+   } else if (g_session.wf) {
+      /* Best effort. Wolfram clears the local session either way, and a user
+       * who asked to sign out must end up signed out even if the PDS is
+       * unreachable — so a failure here is logged, not surfaced. */
+      wf_status status = wf_agent_logout(g_session.wf);
+      if (status != WF_OK) {
+         COBALT_LOGW("session: deleteSession failed (%d) — clearing locally anyway",
+                     (int) status);
+      }
+      cobalt_session_teardown_agent();
+   }
+
+   cobalt_session_store_clear();
+
+   forget_account();
 
    *state = COBALT_AUTH_SIGNED_OUT;
    r->ok = true;

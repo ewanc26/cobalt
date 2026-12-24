@@ -22,7 +22,7 @@ extern "C" {
 typedef bool (*cobalt_oauth_prepare_fn)(wf_xrpc_client *transport, void *userdata);
 
 /*
- * Set ctx, begin, complete, end, attach, revoke and detach, leaving the rest of
+ * Set ctx, begin, complete, end, attach, revoke, detach and ended, leaving the rest of
  * the table alone. One attached session at a time, on one thread.
  */
 void cobalt_oauth_wolfram_fill(cobalt_oauth_ops *ops,

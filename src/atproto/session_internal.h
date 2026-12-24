@@ -205,6 +205,8 @@ typedef struct {
     char code_note[128];
     /* The live session is console OAuth: the ops persist it, not publish. */
     bool oauth_session;
+    /* Worker-only: the running job's last described failure was the network. */
+    bool job_unreachable;
 
     /* Published by the worker alongside the auth state, and read by the
      * timeline screen. Guarded by `lock` on write, read while idle. */
@@ -364,4 +366,7 @@ void cobalt_session_run_oauth_direct(const cobalt_job_input *in, cobalt_job_resu
 void cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_run_logout(cobalt_job_result *r, cobalt_auth_state *state);
 void cobalt_session_teardown_agent(void);
+/* After a failed job: if the server has ended the console OAuth session,
+ * delete it and sign out, rewriting `r` and `state`. */
+void cobalt_session_check_ended(cobalt_job_result *r, cobalt_auth_state *state);
 #endif
