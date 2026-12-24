@@ -4,11 +4,10 @@ For [#335](https://github.com/ewanc26/cobalt/issues/335). The list is
 `cobalt_oauth_scope()` in `src/atproto/oauth_scope.c`, and the hosted client
 metadata has to declare the same one.
 
-**Not yet tried against a real authorisation server.** It was derived from the
-calls Cobalt makes and the [permission specification](https://atproto.com/specs/permission).
-In particular it is not confirmed that preferences and chat are accepted in this
-form. `transition:generic` and `transition:chat.bsky` are not used and must not
-be added.
+It was derived from the calls Cobalt makes and the
+[permission specification](https://atproto.com/specs/permission), then tried
+against the reference PDS (below). `transition:generic` and
+`transition:chat.bsky` are not used and must not be added.
 
 | Scope | What Cobalt does with it |
 |---|---|
@@ -24,6 +23,31 @@ be added.
 The `rpc` entries name each method, which makes the list long. Adding a feature
 that calls a new one means adding it here, in the code and in the metadata.
 Existing sign-ins will not have it until the user signs in again.
+
+One entry is not a call Cobalt makes: the PDS refuses `getFeed` unless
+`getFeedSkeleton` is granted too, because it serves a custom feed by asking the
+feed generator for the skeleton.
+
+## What has been tried
+
+`tools/oauth-scope-check` runs Bluesky's reference PDS (`@atproto/pds` 0.7.3,
+through `@atproto/dev-env` 0.10.3) and a PLC directory on the same machine,
+signs in to a throwaway account with this list through PAR, consent and the
+token exchange, and makes each call Cobalt makes.
+
+```sh
+cd tools/oauth-scope-check && npm install && npm run check
+```
+
+It passes when the whole list is granted, every call is refused with `atproto`
+alone and not refused for its scope with the list, and an unlisted method, an
+unlisted collection and a video upload are refused. It is run by hand, not in CI,
+and its list of calls is written out, so a new call has to be added there too.
+
+It does **not** show that bsky.social or another host behaves the same, that the
+AppView or chat service accepts the forwarded call (both are a local stub), or
+anything about the published client metadata (it uses the protocol's `localhost`
+development client).
 
 The relay, callback page and client metadata are drafted in
 [murmur#46](https://github.com/ewanc26/murmur/pull/46) and are not deployed.

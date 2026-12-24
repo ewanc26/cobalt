@@ -1,0 +1,11 @@
+{
+  "name": "cobalt-oauth-scope-check",
+  "private": true,
+  "type": "module",
+  "description": "Signs in to a local reference PDS with Cobalt's OAuth scope and tries every call Cobalt makes.",
+  "scripts": { "check": "node check.mjs" },
+  "dependencies": {
+    "@atproto/dev-env": "0.10.3",
+    "@atproto/pds": "0.7.3"
+  }
+}
