@@ -110,11 +110,21 @@ void cobalt_session_store_set_rename_for_test(int (*fn)(const char *, const char
 bool cobalt_session_store_exists(void);
 
 /*
- * Wipe the stored session. Overwrites the file's bytes before unlinking, and
- * removes the device key too so that any copy of session.dat taken beforehand
- * is left without its key. Returns true if nothing is left behind.
+ * Wipe this user's saved sign-in, and nothing outside their own folder. This is
+ * what every automatic failure uses.
  */
 bool cobalt_session_store_clear(void);
+
+typedef enum {
+   COBALT_SIGN_OUT_DONE = 0,
+   COBALT_SIGN_OUT_LEGACY_HELD,   /* an unverified older sign-in was left */
+   COBALT_SIGN_OUT_LEGACY_UNSAFE, /* left, and it could not be marked */
+   COBALT_SIGN_OUT_FAILED,        /* a file could not be erased */
+} cobalt_sign_out_result;
+
+/* The user asked to sign out: also wipes an older sign-in proven to be theirs
+ * (util/userdata.h). */
+cobalt_sign_out_result cobalt_session_store_sign_out(void);
 
 #ifdef __cplusplus
 }

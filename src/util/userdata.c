@@ -2,6 +2,7 @@
 #include "util/log.h"
 #include "util/paths.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -15,6 +16,11 @@
 #define CLAIM_FILE USERS_DIR "/legacy-claim"
 #define DONE_FILE USERS_DIR "/legacy-done"
 
+/* Marks, made as directories so each is one operation. The first stops any new
+ * claim; the second stops one profile adopting a sign-in. */
+#define QUARANTINE_MARK USERS_DIR "/legacy-quarantine"
+#define REFUSED_MARK "legacy-refused"
+
 #define OWNER_TAG "cobalt-owner 1"
 #define CLAIM_TAG "cobalt-claim 1"
 
@@ -25,6 +31,7 @@
  */
 #define KEY_FILE "device.key"
 #define SESSION_FILE "session.dat"
+#define SESSION_TMP_FILE "session.dat.tmp"
 
 static const char *const PERSONAL_FILES[] = {
    KEY_FILE,       SESSION_FILE, "settings.dat",   "queue.dat",
@@ -40,7 +47,10 @@ typedef enum {
 
 static cobalt_userdata_state s_state = COBALT_USERDATA_UNSET;
 static int s_profile = -1;
-static bool s_pending = false;
+static uint32_t s_user = 0;
+static bool s_held = false;
+static bool s_claim_failed = false;
+static bool s_marks_fail = false;
 static int (*s_rename)(const char *, const char *) = NULL;
 
 static bool
@@ -48,6 +58,15 @@ exists(const char *path)
 {
    struct stat st;
    return stat(path, &st) == 0;
+}
+
+/* Only a definite "no such file" counts: a read error is not an absence. */
+static bool
+absent(const char *path)
+{
+   struct stat st;
+   errno = 0;
+   return stat(path, &st) != 0 && errno == ENOENT;
 }
 
 static bool
@@ -66,7 +85,7 @@ read_id_file(const char *path, const char *tag, uint32_t *id)
 {
    FILE *f = fopen(path, "rb");
    if (!f) {
-      return exists(path) ? ID_FILE_BAD : ID_FILE_ABSENT;
+      return absent(path) ? ID_FILE_ABSENT : ID_FILE_BAD;
    }
 
    char buf[64];
@@ -204,6 +223,20 @@ move_file(const char *name, int profile)
    /* What the user already has wins; the older file is left where it is. An
     * older sign-in left behind like that still has to go when they sign out,
     * so it keeps the adoption pending. */
+   /* Except a key with no session beside it, finished or not: it seals
+    * nothing, and keeping it would strand the older sign-in for good. */
+   if (strcmp(name, KEY_FILE) == 0 && exists(to)) {
+      char session[COBALT_PATH_MAX];
+      char older[COBALT_PATH_MAX];
+      if (profile_path(session, sizeof(session), profile, SESSION_FILE) &&
+          absent(session) &&
+          profile_path(session, sizeof(session), profile, SESSION_TMP_FILE) &&
+          absent(session) &&
+          cobalt_data_path(older, sizeof(older), SESSION_FILE) &&
+          exists(older)) {
+         (void) remove(to); /* rename() does not replace a file on FAT */
+      }
+   }
    if (exists(to)) {
       return strcmp(name, KEY_FILE) != 0 && strcmp(name, SESSION_FILE) != 0;
    }
@@ -222,24 +255,104 @@ move_file(const char *name, int profile)
    return true;
 }
 
+/* Whether the data directory holds, or may hold, an older sign-in. */
+static bool
+legacy_present(void)
+{
+   static const char *const NAMES[] = { KEY_FILE, SESSION_FILE,
+                                        SESSION_TMP_FILE };
+   char path[COBALT_PATH_MAX];
+   for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+      if (cobalt_data_path(path, sizeof(path), NAMES[i]) && !absent(path)) {
+         return true;
+      }
+   }
+   return false;
+}
+
+static bool
+adoption_done(void)
+{
+   char path[COBALT_PATH_MAX];
+   return cobalt_data_path(path, sizeof(path), DONE_FILE) && !absent(path);
+}
+
+static id_file_result
+read_claim(uint32_t *claimant)
+{
+   char path[COBALT_PATH_MAX];
+   if (!cobalt_data_path(path, sizeof(path), CLAIM_FILE)) {
+      return ID_FILE_BAD;
+   }
+   return read_id_file(path, CLAIM_TAG, claimant);
+}
+
+static bool
+quarantined(void)
+{
+   char path[COBALT_PATH_MAX];
+   return cobalt_data_path(path, sizeof(path), QUARANTINE_MARK) && !absent(path);
+}
+
+static bool
+refused(void)
+{
+   char path[COBALT_PATH_MAX];
+   return profile_path(path, sizeof(path), s_profile, REFUSED_MARK) &&
+          !absent(path);
+}
+
+static bool
+make_mark(const char *path)
+{
+   return !s_marks_fail && (mkdir(path, 0777) == 0 || !absent(path));
+}
+
+/* Both marks, each tried whatever happens to the other. */
+static bool
+quarantine(void)
+{
+   char path[COBALT_PATH_MAX];
+   const bool all = cobalt_data_path(path, sizeof(path), QUARANTINE_MARK) &&
+                    make_mark(path);
+   const bool mine =
+      profile_path(path, sizeof(path), s_profile, REFUSED_MARK) &&
+      make_mark(path);
+   if (!all || !mine) {
+      COBALT_LOGW("userdata: the older sign-in could not be marked as held");
+   }
+   return all && mine;
+}
+
+static void
+claim_failed(void)
+{
+   if (legacy_present()) {
+      s_claim_failed = true;
+      (void) quarantine();
+   }
+}
+
 static void
 adopt_older_files(uint32_t user_id, int profile)
 {
    char claim[COBALT_PATH_MAX];
    char done[COBALT_PATH_MAX];
    if (!cobalt_data_path(claim, sizeof(claim), CLAIM_FILE) ||
-       !cobalt_data_path(done, sizeof(done), DONE_FILE) || exists(done)) {
+       !cobalt_data_path(done, sizeof(done), DONE_FILE) || adoption_done()) {
       return;
    }
 
    uint32_t claimant = 0;
-   switch (read_id_file(claim, CLAIM_TAG, &claimant)) {
+   switch (read_claim(&claimant)) {
       case ID_FILE_ABSENT:
+         /* After a failure nobody new is named owner: it cannot be known. */
+         if (quarantined() || refused()) {
+            return;
+         }
          if (!write_id_file(claim, CLAIM_TAG, user_id)) {
             COBALT_LOGW("userdata: could not record who adopts the older files");
-            /* Still theirs to wipe on sign-out, or a later boot that does
-             * record it would sign them back in. */
-            s_pending = true;
+            claim_failed();
             return;
          }
          break;
@@ -250,26 +363,96 @@ adopt_older_files(uint32_t user_id, int profile)
          break;
       case ID_FILE_BAD:
       default:
-         COBALT_LOGW("userdata: %s is damaged; older files are left alone",
+         COBALT_LOGW("userdata: %s cannot be read; older files are left alone",
                      CLAIM_FILE);
+         claim_failed();
          return;
    }
 
+   const bool no_signin = refused();
    bool all = true;
    for (size_t i = 0; i < PERSONAL_COUNT; i++) {
+      if (no_signin && (strcmp(PERSONAL_FILES[i], KEY_FILE) == 0 ||
+                        strcmp(PERSONAL_FILES[i], SESSION_FILE) == 0)) {
+         all = false;
+         continue;
+      }
       all = move_file(PERSONAL_FILES[i], profile) && all;
    }
-   if (all && write_id_file(done, CLAIM_TAG, user_id)) {
+   if (all) {
+      (void) write_id_file(done, CLAIM_TAG, user_id);
+   }
+}
+
+void
+cobalt_userdata_refresh_held(void)
+{
+   s_held = false;
+   if (s_state != COBALT_USERDATA_READY || adoption_done() || !legacy_present()) {
       return;
    }
-   s_pending = true;
+   uint32_t claimant = 0;
+   switch (read_claim(&claimant)) {
+      case ID_FILE_OK:
+         s_held = claimant == s_user && refused();
+         break;
+      case ID_FILE_ABSENT:
+         s_held = s_claim_failed || refused() || quarantined();
+         break;
+      case ID_FILE_BAD:
+      default:
+         s_held = true;
+         break;
+   }
+}
+
+cobalt_legacy_signin
+cobalt_userdata_legacy_sign_out(void)
+{
+   if (s_state != COBALT_USERDATA_READY || adoption_done() || !legacy_present()) {
+      return COBALT_LEGACY_LEAVE;
+   }
+   uint32_t claimant = 0;
+   if (read_claim(&claimant) == ID_FILE_OK) {
+      return claimant == s_user ? COBALT_LEGACY_OWNED : COBALT_LEGACY_LEAVE;
+   }
+   return quarantine() ? COBALT_LEGACY_HELD : COBALT_LEGACY_UNSAFE;
+}
+
+bool
+cobalt_userdata_legacy_held(void)
+{
+   return s_held;
+}
+
+bool
+cobalt_userdata_key_seals_legacy(void)
+{
+   char path[COBALT_PATH_MAX];
+   uint32_t claimant = 0;
+   if (s_state != COBALT_USERDATA_READY ||
+       (read_claim(&claimant) == ID_FILE_OK && claimant != s_user) ||
+       !cobalt_data_path(path, sizeof(path), KEY_FILE) || !absent(path)) {
+      return false;
+   }
+   return (cobalt_data_path(path, sizeof(path), SESSION_FILE) && !absent(path)) ||
+          (cobalt_data_path(path, sizeof(path), SESSION_TMP_FILE) &&
+           !absent(path));
+}
+
+void
+cobalt_userdata_set_marks_fail_for_test(bool fail)
+{
+   s_marks_fail = fail;
 }
 
 cobalt_userdata_state
 cobalt_userdata_init(uint32_t user_id)
 {
    s_profile = -1;
-   s_pending = false;
+   s_user = user_id;
+   s_held = false;
+   s_claim_failed = false;
 
    if (user_id == 0) {
       COBALT_LOGW("userdata: console user not identified; nothing personal "
@@ -297,6 +480,7 @@ cobalt_userdata_init(uint32_t user_id)
    s_state = COBALT_USERDATA_READY;
    COBALT_LOGI("userdata: using profile %d", profile);
    adopt_older_files(user_id, profile);
+   cobalt_userdata_refresh_held();
    return s_state;
 }
 
@@ -319,12 +503,6 @@ cobalt_user_path(char *out, size_t out_size, const char *rel)
       return false;
    }
    return profile_path(out, out_size, s_profile, rel);
-}
-
-bool
-cobalt_userdata_adoption_pending(void)
-{
-   return s_pending;
 }
 
 void

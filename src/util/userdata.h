@@ -20,7 +20,8 @@
  * fallback directory would hand one unidentified person's sign-in to the next.
  *
  * Files left by an older build in the data directory itself are moved to the
- * first user who runs a build with this in it, once.
+ * first user who runs a build with this in it, once. A sign-in whose owner
+ * cannot be verified is not moved; see below.
  */
 
 #include <stdbool.h>
@@ -58,12 +59,32 @@ int cobalt_userdata_profile(void);
 bool cobalt_user_path(char *out, size_t out_size, const char *rel);
 
 /*
- * True while this user is the one adopting the older files and some have not
- * moved yet, including an older sign-in left beside one they made since.
- * Signing out has to wipe the old credentials too in that case, or a later
- * boot would move them in and sign the user back in.
+ * The older sign-in still in the data directory is wiped only when the claim,
+ * read at that moment, names this user. If the claim cannot be read or written
+ * the sign-in is left where it is, marked so it is not adopted automatically,
+ * and only removing the marks by hand brings it back.
  */
-bool cobalt_userdata_adoption_pending(void);
+typedef enum {
+   COBALT_LEGACY_LEAVE = 0, /* none there, or it is someone else's */
+   COBALT_LEGACY_OWNED,     /* proven this user's: signing out wipes it */
+   COBALT_LEGACY_HELD,      /* owner unverified: left, and marked */
+   COBALT_LEGACY_UNSAFE,    /* owner unverified, and it could not be marked */
+} cobalt_legacy_signin;
+
+/* For an explicit sign-out only: it marks an unverified sign-in. */
+cobalt_legacy_signin cobalt_userdata_legacy_sign_out(void);
+
+/* An older sign-in is on the card and was not given to this user because it
+ * could not be verified. Cheap: worked out at start-up and after sign-out. */
+bool cobalt_userdata_legacy_held(void);
+void cobalt_userdata_refresh_held(void);
+
+/* This user's device.key is the only one that opens an older session still
+ * waiting to move, so clearing this user's sign-in must keep it. */
+bool cobalt_userdata_key_seals_legacy(void);
+
+/* Test seam: make the marks fail to write. */
+void cobalt_userdata_set_marks_fail_for_test(bool fail);
 
 /* Test seam: replace rename() during adoption. NULL restores it. */
 void cobalt_userdata_set_rename_for_test(int (*fn)(const char *, const char *));

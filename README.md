@@ -239,6 +239,23 @@ in as long as they are the one who starts it first. If Cobalt cannot tell which
 user is playing, it says so and neither loads nor saves any of the per-user
 files.
 
+Cobalt records on the SD card which user takes over those older files. If it
+cannot read or write that record, it does not guess: the older files stay where
+they are, nobody is signed in with the older sign-in, and signing out leaves it
+alone. The older settings, drafts and queued posts stay behind with it.
+Diagnostics shows `older sign-in held` on the Profile row.
+
+To bring them back by hand, sign out, turn the console off, and delete from
+`sd:/wiiu/apps/cobalt/users/` the `legacy-quarantine` folder, the
+`<n>/legacy-refused` folder, and `legacy-claim` if it is damaged. Then start
+Cobalt as the user the files belong to. To discard the sign-in instead, delete
+`session.dat`, `session.dat.tmp` and `device.key` from
+`sd:/wiiu/apps/cobalt/`.
+
+A sign-in that an earlier version writes after the take-over, for example after
+going back to it, is not moved or wiped by later versions. Delete those files by
+hand if you no longer want them.
+
 This keeps users out of each other's way inside Cobalt. It is not protection
 against someone who reads the SD card, and the console's user IDs are only
 unique on one console, so do not treat a card moved between consoles as keeping

@@ -46,7 +46,7 @@ A third way, OAuth on the console itself, is not working yet and no button for i
 
 Your sign-in is kept on the SD card. Anyone with the card can use it, so if you lose the card, revoke the app password or remove the connected app in your account settings.
 
-Each Wii U user signs in separately, and has their own settings, drafts and queued posts. The first user to start a version with this takes over the sign-in and settings an earlier version saved. If Cobalt cannot tell which user is playing, the Home menu says so and nothing personal is saved.
+Each Wii U user signs in separately, and has their own settings, drafts and queued posts. The first user to start a version with this takes over the sign-in and settings an earlier version saved. If Cobalt cannot tell which user is playing, the Home menu says so and nothing personal is saved. If it cannot check who the earlier sign-in belongs to, it says so, leaves it unused and asks you to sign in again; the README says how to recover it.
 
 The first time Cobalt runs without a seed file it asks you to scribble on the GamePad before anything else; see the README.
 
