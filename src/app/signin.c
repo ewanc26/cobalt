@@ -474,7 +474,7 @@ draw_waiting(cobalt_signin *s, cobalt_render *r, cobalt_surface_id surface)
          y += cobalt_font_line_height(r, COBALT_FONT_HEADING) + m->gap;
          if (direct) {
             y += cobalt_draw_text_wrapped(r, COBALT_FONT_CAPTION,
-                                          "Send it only if your phone shows this code.",
+                                          "After approving, check your phone shows this code.",
                                           text_x, y, text_w, 2, COBALT_COLOUR_TEXT) + m->gap;
          }
       }
