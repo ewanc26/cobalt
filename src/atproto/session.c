@@ -586,7 +586,7 @@ static cobalt_job_result
 run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *state)
 {
    const cobalt_job_result r = run_job_kind(kind, in, state);
-   if (r.ok && *state == COBALT_AUTH_SIGNED_IN &&
+   if (r.ok && *state == COBALT_AUTH_SIGNED_IN && cobalt_session_store_exists() &&
        (kind == COBALT_JOB_LOGIN ||
         kind == COBALT_JOB_OAUTH ||
         kind == COBALT_JOB_RESUME ||

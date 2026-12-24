@@ -5490,6 +5490,24 @@ half_moved(const char *root, const char *name, char *dir, size_t dir_size)
 }
 
 static void
+test_userdata_half_moved_unfinished_save(const char *root)
+{
+   begin("per-user storage: a moved unfinished save does not refuse the session behind it");
+   char dir[512];
+   fresh_userdata_root(root, "tmp-moved", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "session.dat.tmp", "half a save");
+   s_refuse_name = "session.dat";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "users/0/session.dat.tmp"));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(signed_in_as("older.test"));
+}
+
+static void
 test_userdata_takeover_ends(const char *root)
 {
    begin("per-user storage: the sign-in take-over happens once");
@@ -5570,6 +5588,7 @@ test_userdata(const char *root)
    test_userdata_automatic_failure_leaves_older(root);
    test_userdata_signout_cannot_resurrect(root);
    test_userdata_takeover_ends(root);
+   test_userdata_half_moved_unfinished_save(root);
    test_userdata_unfinished_save_goes_first(root);
    test_userdata_adopts_unfinished_save(root);
    test_userdata_key_of_unfinished_save(root);
