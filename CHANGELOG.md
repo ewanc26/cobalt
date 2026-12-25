@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- Diagnostics now shows `older files held` when earlier drafts, a queue or settings were left on the card and no earlier sign-in is beside them. ([#364](https://github.com/ewanc26/cobalt/pull/364))
+
 - A saved sign-in sealed under an all-zero key, which could be read without any key, is now sealed again under a new one. ([#362](https://github.com/ewanc26/cobalt/pull/362))
 
 - Sealing that sign-in again now stops if the card reports that writing the new key or copy failed. The sign-in still loads. ([#363](https://github.com/ewanc26/cobalt/pull/363))
