@@ -312,6 +312,72 @@ find_profile(uint32_t user_id)
    return free_profile;
 }
 
+#define KEPT_MAX 8
+
+bool
+cobalt_userdata_keep_aside(const char *const *names, size_t count)
+{
+   if (s_state != COBALT_USERDATA_READY) {
+      return false;
+   }
+   char from[COBALT_PATH_MAX];
+   char to[COBALT_PATH_MAX];
+   char rel[64];
+   bool any = false;
+   for (size_t i = 0; i < count; i++) {
+      any = (profile_path(from, sizeof(from), s_profile, names[i]) &&
+             !absent(from)) || any;
+   }
+   if (!any) {
+      return true;
+   }
+   /* Never into a folder that is already there: that could replace what it
+    * holds. */
+   int k = 0;
+   for (; k < KEPT_MAX; k++) {
+      snprintf(rel, sizeof(rel), "kept-%d", k);
+      if (profile_path(to, sizeof(to), s_profile, rel) && absent(to)) {
+         break;
+      }
+   }
+   if (k == KEPT_MAX || mkdir(to, 0777) != 0) {
+      COBALT_LOGW("userdata: nowhere to keep files aside in profile %d", s_profile);
+      return false;
+   }
+   bool ok = true;
+   for (size_t i = 0; i < count; i++) {
+      snprintf(rel, sizeof(rel), "kept-%d/%s", k, names[i]);
+      if (!profile_path(from, sizeof(from), s_profile, names[i]) ||
+          !profile_path(to, sizeof(to), s_profile, rel)) {
+         ok = false;
+      } else if (!absent(from) && rename(from, to) != 0) {
+         ok = false;
+      }
+   }
+   COBALT_LOGW("userdata: kept files aside in profile %d, folder %d", s_profile, k);
+   return ok;
+}
+
+bool
+cobalt_userdata_has_kept(void)
+{
+   if (s_state != COBALT_USERDATA_READY) {
+      return false;
+   }
+   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE };
+   char path[COBALT_PATH_MAX];
+   char rel[64];
+   for (int k = 0; k < KEPT_MAX; k++) {
+      for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+         snprintf(rel, sizeof(rel), "kept-%d/%s", k, NAMES[i]);
+         if (profile_path(path, sizeof(path), s_profile, rel) && !absent(path)) {
+            return true;
+         }
+      }
+   }
+   return false;
+}
+
 /* Move one older file in. True if nothing is left to do for it. */
 static bool
 move_file(const char *name, int profile)
@@ -341,7 +407,10 @@ move_file(const char *name, int profile)
             exists(older)) ||
            (cobalt_data_path(older, sizeof(older), SESSION_TMP_FILE) &&
             exists(older)))) {
-         (void) remove(to); /* rename() does not replace a file on FAT */
+         /* Kept, not removed: it may be the good one. rename() does not replace
+          * a file on FAT, so it has to be out of the way. */
+         static const char *const KEPT_KEY[] = { KEY_FILE };
+         (void) cobalt_userdata_keep_aside(KEPT_KEY, 1);
       }
    }
    if (exists(to)) {
