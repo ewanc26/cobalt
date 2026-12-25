@@ -21,8 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
-- `make cacert` no longer deletes the certificate bundle before fetching a new one. A failed or refused fetch now stops with an error and keeps the old bundle. (PRLINK)
-- Building from this machine's own certificate store (`COBALT_CACERT_SOURCE=system`) works again: the store is kept whole instead of being trimmed to nothing. (PRLINK)
+- `make cacert` no longer deletes the certificate bundle before fetching a new one. A failed or refused fetch now stops with an error and keeps the old bundle. ([#376](https://github.com/ewanc26/cobalt/pull/376))
+- Building from this machine's own certificate store (`COBALT_CACERT_SOURCE=system`) works again: the store is kept whole instead of being trimmed to nothing. ([#376](https://github.com/ewanc26/cobalt/pull/376))
 - If the SD card cannot say on a first start whether earlier files were already taken over, they are now held rather than left for another user to claim, provided the card accepts the mark that records it. ([#368](https://github.com/ewanc26/cobalt/pull/368))
 
 - If Cobalt cannot record who takes over earlier drafts, queued posts or settings, they are now held rather than left for another user to claim, provided the SD card accepts the mark that records it. ([#367](https://github.com/ewanc26/cobalt/pull/367))
