@@ -244,12 +244,14 @@ cannot read or write that record, it does not guess: the older files stay where
 they are, nobody is signed in with the older sign-in, and signing out leaves it
 alone. The older settings, drafts and queued posts stay behind with it.
 Diagnostics shows `older sign-in held` on the Profile row. The same applies if
-the claim cannot be read or written, or the card will not say whether the
-take-over has finished, while Cobalt is recording who takes the older files
-over, and a later start does not try again by itself, unless the card would not
-take the mark that records this either. That goes for drafts, a queue or
-settings with no sign-in beside them too: the Profile row then shows `older
-files held`, and the steps below bring them back.
+the claim cannot be read or written while Cobalt is recording who takes the
+older files over, or if, before anyone has been recorded, the card will not say
+whether the take-over has already finished, and a later start does not try again
+by itself, unless the card would not take the mark that records this either.
+That goes for drafts, a queue or settings with no sign-in beside them too: the
+Profile row then shows `older files held`, and the steps below bring them back.
+Once someone has been recorded, that second check failing holds the files only
+until a start on which the card answers.
 
 Cobalt also holds them if a sign-in file has been written since it noted who
 takes the older files over, for example by someone using an earlier version
@@ -281,6 +283,9 @@ the card.
    `legacy-changed` folder, the `legacy-quarantine` folder, the
    `<n>/legacy-refused` folder, and `legacy-claim`.
 4. Start Cobalt as the user the files belong to.
+
+If they are held again straight away, the card may not be able to read
+`users/legacy-done`. Check the card on a computer before trying again.
 
 If Cobalt then says the saved session could not be read, it picked up a key that
 does not match. Do not put the whole copy back: that would reuse an old entropy
