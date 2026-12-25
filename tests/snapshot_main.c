@@ -690,6 +690,9 @@ shoot_oauth_signin(void)
 int
 main(int argc, char **argv)
 {
+   /* A redirected stdout is block buffered, which loses the FAIL lines that
+    * would explain a crash. */
+   setvbuf(stdout, NULL, _IOLBF, 0);
    g_dir = argc > 1 ? argv[1] : ".";
    const char *font = argc > 2 ? argv[2] : "../romfs/font.ttf";
    SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -918,8 +921,11 @@ main(int argc, char **argv)
       settle(5);
       p = cobalt_app_popup(g_app);
       CHECK(p != NULL && p->open && p->hit_valid);
-      CHECK(p->hit[0].w > 0 && p->hit[0].h > 0);
-      tap_rect_centre(&p->hit[0]);
+      /* CHECK carries on, so no popup must not be read. */
+      if (p != NULL) {
+         CHECK(p->hit[0].w > 0 && p->hit[0].h > 0);
+         tap_rect_centre(&p->hit[0]);
+      }
       WAIT_UNTIL(cobalt_app_screen(g_app) == COBALT_SCREEN_PROFILE, 5000);
       CHECK(cobalt_app_popup(g_app) == NULL);
       CHECK(cobalt_app_screen(g_app) == COBALT_SCREEN_PROFILE);
@@ -949,8 +955,9 @@ main(int argc, char **argv)
       settle(5);
       p = cobalt_app_popup(g_app);
       CHECK(p != NULL && p->count >= 2);
-      const int last = p->count - 1;
-      tap_rect_centre(&p->hit[last]);
+      if (p != NULL && p->count > 0) {
+         tap_rect_centre(&p->hit[p->count - 1]);
+      }
       settle(40);
       CHECK(cobalt_app_popup(g_app) == NULL);
       /* Reposted-by opens the actor-list screen; back returns to the timeline. */
