@@ -991,10 +991,26 @@ quarantine(void)
    return all && mine;
 }
 
+/* Anything an older build left that a later claim would hand on, or may be. */
+static bool
+older_files_present(void)
+{
+   char path[COBALT_PATH_MAX];
+   for (size_t i = 0; i < PERSONAL_COUNT; i++) {
+      if (cobalt_data_path(path, sizeof(path), PERSONAL_FILES[i]) &&
+          !absent(path)) {
+         return true;
+      }
+   }
+   return false;
+}
+
+/* Who the older files belong to could not be settled, so no one later is
+ * named: a queue must never be sent by somebody else. */
 static void
 claim_failed(void)
 {
-   if (legacy_present()) {
+   if (older_files_present()) {
       s_claim_failed = true;
       (void) quarantine();
    }

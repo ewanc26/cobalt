@@ -244,8 +244,10 @@ cannot read or write that record, it does not guess: the older files stay where
 they are, nobody is signed in with the older sign-in, and signing out leaves it
 alone. The older settings, drafts and queued posts stay behind with it.
 Diagnostics shows `older sign-in held` on the Profile row. The same applies if the
-older sign-in cannot be read while Cobalt is recording who takes it over, and a
-later start does not try again by itself.
+claim cannot be read or written while Cobalt is recording who takes the older
+files over, and a later start does not try again by itself. That goes for drafts,
+a queue or settings with no sign-in beside them too: the Profile row then shows
+`older files held`, and the steps below bring them back.
 
 Cobalt also holds them if a sign-in file has been written since it noted who
 takes the older files over, for example by someone using an earlier version
