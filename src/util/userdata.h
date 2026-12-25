@@ -86,9 +86,8 @@ void cobalt_userdata_supersede_legacy(void);
 bool cobalt_userdata_legacy_held(void);
 void cobalt_userdata_refresh_held(void);
 
-/* Older drafts, a queue or settings are still in the data directory and were
- * not given to this user, with or without a sign-in beside them. Worked out
- * with the above. */
+/* A take-over not yet finished is holding back older drafts, a queue or
+ * settings, with or without a sign-in beside them. Worked out with the above. */
 bool cobalt_userdata_legacy_files_held(void);
 
 /* An older sign-in that should not come back by itself could not be marked, so
