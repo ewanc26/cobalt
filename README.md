@@ -266,8 +266,7 @@ Do this only if you are sure the files are yours.
    queue saved there out of the way if you want the older ones back.
 3. From `sd:/wiiu/apps/cobalt/users/`, delete whichever of these exist: the
    `legacy-changed` folder, the `legacy-quarantine` folder, the
-   `<n>/legacy-refused` folder, and `legacy-claim` if it is damaged or
-   `legacy-changed` was there.
+   `<n>/legacy-refused` folder, and `legacy-claim`.
 4. Start Cobalt as the user the files belong to.
 
 To discard them instead, delete these from `sd:/wiiu/apps/cobalt/`, where they
