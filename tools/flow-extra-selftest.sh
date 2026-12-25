@@ -35,4 +35,15 @@ expect fail "a dash without a reason" "$code" $'Changelog: none —\r\nDocs: non
 expect fail "two dashes without a reason" "$code" $'Changelog: none --\nDocs: none (internal)'
 expect fail "a reason without a dash or brackets" "$code" $'Changelog: none internal\nDocs: none (internal)'
 expect fail "the next line is not a reason" "$code" $'Changelog: none —\ninternal\nDocs: none (internal)'
+# Docs takes the same forms as Changelog.
+for dash in '—' '--' '-'; do
+    expect pass "docs opt-out with $dash" "$code" "Changelog: none (internal)"$'\n'"Docs: none $dash internal"
+done
+expect pass "docs dash form with CRLF line ends" "$code" $'Changelog: none (internal)\r\nDocs: none — internal\r'
+expect pass "docs, no spaces round the dash" "$code" $'Changelog: none (internal)\nDocs: none—internal'
+expect pass "a docs reason that starts with a dash" "$code" $'Changelog: none (internal)\nDocs: none — -Werror only'
+expect fail "a docs dash without a reason" "$code" $'Changelog: none (internal)\nDocs: none —\r'
+expect fail "two docs dashes without a reason" "$code" $'Changelog: none (internal)\nDocs: none --'
+expect fail "a docs reason without a dash or brackets" "$code" $'Changelog: none (internal)\nDocs: none internal'
+expect fail "the line after Docs is not a reason" "$code" $'Changelog: none (internal)\nDocs: none —\ninternal'
 [ "$bad" -eq 0 ] && echo "all flow-extra selftests passed" || exit 1
