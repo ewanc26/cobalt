@@ -426,14 +426,17 @@ cobalt_userdata_keep_aside(const char *const *names, size_t count,
       COBALT_LOGW("userdata: kept files aside in profile %d, folder %d", s_profile, k);
       return true;
    }
-   /* Put back what had moved. The copy goes only while its original stands. */
-   while (moved-- > 0) {
+   /* Put back what had moved, last first, and stop at the first that will not
+    * go: the key moved first, so it never returns without its session. The key
+    * copy goes only when everything is back. */
+   bool restored = true;
+   while (restored && moved-- > 0) {
       if (profile_path(from, sizeof(from), s_profile, names[moved]) &&
           kept_path(to, sizeof(to), k, names[moved]) && !absent(to)) {
-         (void) move_aside(to, from);
+         restored = move_aside(to, from);
       }
    }
-   if (copy_only && profile_path(from, sizeof(from), s_profile, copy_only) &&
+   if (restored && copy_only && profile_path(from, sizeof(from), s_profile, copy_only) &&
        exists(from) && kept_path(to, sizeof(to), k, copy_only)) {
       (void) remove(to);
    }
