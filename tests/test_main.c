@@ -6092,9 +6092,9 @@ test_userdata_files_written_after_claim(const char *root)
    snprintf(path, sizeof(path), "%s/users", dir);
    (void) mkdir(path, 0700);
    put_file(dir, "users/legacy-claim-files", "from a take-over before");
-   cobalt_userdata_set_rename_for_test(fat_rename);
+   cobalt_userdata_set_record_rename_for_test(fat_rename);
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
-   cobalt_userdata_set_rename_for_test(NULL);
+   cobalt_userdata_set_record_rename_for_test(NULL);
    CHECK(reads_as(dir, "users/0/queue.dat", "queued"));
    CHECK(signed_in_as("older.test"));
 
