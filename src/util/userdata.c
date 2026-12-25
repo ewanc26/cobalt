@@ -77,6 +77,7 @@ static cobalt_userdata_state s_state = COBALT_USERDATA_UNSET;
 static int s_profile = -1;
 static uint32_t s_user = 0;
 static bool s_held = false;
+static bool s_files_held = false;
 static bool s_claim_failed = false;
 static bool s_marks_fail = false;
 static bool s_may_return = false;
@@ -973,10 +974,42 @@ adopt_older_files(uint32_t user_id, int profile)
    }
 }
 
+/* Whether older drafts, a queue or settings are there and will not be taken. */
+static bool
+files_held(void)
+{
+   const int done = mark_state(DONE_FILE);
+   if (done == 1) {
+      return false;
+   }
+   bool there = false;
+   char path[COBALT_PATH_MAX];
+   for (size_t i = 0; i < PERSONAL_COUNT; i++) {
+      there = there || (!is_signin(PERSONAL_FILES[i]) &&
+                        cobalt_data_path(path, sizeof(path), PERSONAL_FILES[i]) &&
+                        !absent(path));
+   }
+   if (!there) {
+      return false;
+   }
+   uint32_t claimant = 0;
+   switch (read_claim(&claimant)) {
+      case ID_FILE_OK:
+         return claimant == s_user &&
+                (done < 0 || changed_marked() || signin_unchanged() != 1);
+      case ID_FILE_ABSENT:
+         return s_claim_failed || refused() || quarantined();
+      case ID_FILE_BAD:
+      default:
+         return true;
+   }
+}
+
 void
 cobalt_userdata_refresh_held(void)
 {
    s_held = false;
+   s_files_held = s_state == COBALT_USERDATA_READY && files_held();
    /* Gone, finished with, or marked for certain: it cannot come back. */
    if (done_state() == 1 || !signin_waiting() || refused_for_certain()) {
       s_may_return = false;
@@ -1067,6 +1100,12 @@ cobalt_userdata_legacy_held(void)
 }
 
 bool
+cobalt_userdata_legacy_files_held(void)
+{
+   return s_files_held;
+}
+
+bool
 cobalt_userdata_legacy_may_return(void)
 {
    return s_may_return;
@@ -1098,6 +1137,7 @@ cobalt_userdata_init(uint32_t user_id)
    s_profile = -1;
    s_user = user_id;
    s_held = false;
+   s_files_held = false;
    s_claim_failed = false;
    s_may_return = false;
 
