@@ -243,7 +243,9 @@ Cobalt records on the SD card which user takes over those older files. If it
 cannot read or write that record, it does not guess: the older files stay where
 they are, nobody is signed in with the older sign-in, and signing out leaves it
 alone. The older settings, drafts and queued posts stay behind with it.
-Diagnostics shows `older sign-in held` on the Profile row.
+Diagnostics shows `older sign-in held` on the Profile row. The same applies if the
+card cannot be read while the older files are first being taken over, and a later
+start does not try again by itself.
 
 Cobalt also holds them if a sign-in file has been written since it noted who
 takes the older files over, for example by someone using an earlier version
@@ -285,7 +287,9 @@ then start Cobalt again. If it still cannot be read, do the same with the
 
 Cobalt does not erase a saved session it cannot read, and does not write over
 one. It moves it, with its key, into a `kept-<number>` folder inside
-`users/<n>/`; a key it has to set aside goes there too. Signing out leaves those
+`users/<n>/`; a key it has to set aside goes there too. That includes an
+unfinished save (`session.dat.tmp`), and on a card that will not rename, the
+files are copied there and the originals removed, not written over. Signing out leaves those
 folders alone and says so while one holds a session. Delete them by hand once you
 no longer need them. If power is lost while files are being moved, a key and its
 session can end up in two different folders, so keep them all. There is room for eight; after that Cobalt will not save a
