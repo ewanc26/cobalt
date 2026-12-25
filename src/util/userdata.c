@@ -16,6 +16,9 @@
  * written once and never replaced, so there is no moment at which an
  * interrupted rewrite could leave the claim looking unmade. */
 #define CLAIM_FILE USERS_DIR "/legacy-claim"
+/* What the drafts, queue and settings held when the claim was made. */
+#define FILES_PRINT_FILE USERS_DIR "/legacy-claim-files"
+#define FILES_PRINT_TAG "cobalt-claim-files 1"
 #define DONE_FILE USERS_DIR "/legacy-done"
 
 /* Marks, made as directories so each is one operation. The first stops any new
@@ -174,7 +177,8 @@ write_id_file(const char *path, const char *tag, uint32_t id)
    return n > 0 && (size_t) n < sizeof(text) && write_whole_file(path, text);
 }
 
-/* PRINT_NONE for a file that is not there. False if it cannot be read. */
+/* PRINT_NONE for a file that is not there, or, for a sign-in file, has been
+ * wiped. False if it cannot be read. */
 static bool
 print_file(const char *name, uint32_t *length, uint32_t *high, uint32_t *low)
 {
@@ -195,7 +199,7 @@ print_file(const char *name, uint32_t *length, uint32_t *high, uint32_t *low)
    size_t n;
    bool shredded = false;
    while ((n = fread(buf, 1, sizeof(buf), f)) > 0 && total < (1u << 20)) {
-      if (total == 0 && n >= 16) {
+      if (total == 0 && n >= 16 && is_signin(name)) {
          static const unsigned char ZEROS[16];
          /* A wipe writes zeros from the start: a file it reached, even part
           * way, holds no sign-in and may be finished off. */
@@ -241,6 +245,104 @@ format_claim(char *out, size_t out_size, uint32_t id, const signin_print *p)
                           (unsigned) p->low[1], (unsigned) p->length[2],
                           (unsigned) p->high[2], (unsigned) p->low[2]);
    return n > 0 && (size_t) n < out_size;
+}
+
+/* Everything personal that is not the sign-in, hashed file by file. */
+typedef struct {
+   uint32_t length[PERSONAL_COUNT]; /* by place in PERSONAL_FILES */
+   uint32_t high[PERSONAL_COUNT];
+   uint32_t low[PERSONAL_COUNT];
+} files_print;
+
+static bool
+format_files_print(char *out, size_t out_size, const files_print *p)
+{
+   size_t used = (size_t) snprintf(out, out_size, FILES_PRINT_TAG);
+   for (size_t i = 0; i < PERSONAL_COUNT && used < out_size; i++) {
+      if (!is_signin(PERSONAL_FILES[i])) {
+         used += (size_t) snprintf(out + used, out_size - used, " %08x %08x %08x",
+                                   (unsigned) p->length[i], (unsigned) p->high[i],
+                                   (unsigned) p->low[i]);
+      }
+   }
+   if (used < out_size) {
+      used += (size_t) snprintf(out + used, out_size - used, "\n");
+   }
+   return used < out_size;
+}
+
+/* A file that cannot be read is recorded as absent, so that if it can be later
+ * it counts as changed. */
+static bool
+write_files_print(void)
+{
+   files_print p = { 0 };
+   for (size_t i = 0; i < PERSONAL_COUNT; i++) {
+      if (!is_signin(PERSONAL_FILES[i]) &&
+          !print_file(PERSONAL_FILES[i], &p.length[i], &p.high[i], &p.low[i])) {
+         p.length[i] = PRINT_NONE;
+      }
+   }
+   char path[COBALT_PATH_MAX];
+   char text[256];
+   return cobalt_data_path(path, sizeof(path), FILES_PRINT_FILE) &&
+          format_files_print(text, sizeof(text), &p) &&
+          write_whole_file(path, text);
+}
+
+static bool
+read_files_print(files_print *p)
+{
+   char path[COBALT_PATH_MAX];
+   char buf[256];
+   if (!cobalt_data_path(path, sizeof(path), FILES_PRINT_FILE)) {
+      return false;
+   }
+   FILE *f = fopen(path, "rb");
+   if (!f) {
+      return false;
+   }
+   const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+   fclose(f);
+   buf[n] = '\0';
+   if (strncmp(buf, FILES_PRINT_TAG " ", strlen(FILES_PRINT_TAG " ")) != 0) {
+      return false;
+   }
+   const char *at = buf + strlen(FILES_PRINT_TAG);
+   for (size_t i = 0; i < PERSONAL_COUNT; i++) {
+      unsigned v[3];
+      int took = 0;
+      if (is_signin(PERSONAL_FILES[i])) {
+         continue;
+      }
+      if (sscanf(at, " %8x %8x %8x%n", &v[0], &v[1], &v[2], &took) != 3) {
+         return false;
+      }
+      at += took;
+      p->length[i] = v[0];
+      p->high[i] = v[1];
+      p->low[i] = v[2];
+   }
+   char again[256];
+   return format_files_print(again, sizeof(again), p) && strcmp(again, buf) == 0;
+}
+
+/* Whether this older file, if it is there, is not known to be the one claimed. */
+static bool
+file_changed(size_t i)
+{
+   char path[COBALT_PATH_MAX];
+   if (is_signin(PERSONAL_FILES[i]) ||
+       !cobalt_data_path(path, sizeof(path), PERSONAL_FILES[i]) || absent(path)) {
+      return false;
+   }
+   files_print then = { 0 };
+   uint32_t length;
+   uint32_t high;
+   uint32_t low;
+   return !read_files_print(&then) ||
+          !print_file(PERSONAL_FILES[i], &length, &high, &low) ||
+          length != then.length[i] || high != then.high[i] || low != then.low[i];
 }
 
 static bool
@@ -912,7 +1014,8 @@ adopt_older_files(uint32_t user_id, int profile)
          if (quarantined() || refused()) {
             return;
          }
-         if (!write_claim(user_id)) {
+         /* The claim last: it is what says the record beside it counts. */
+         if (!write_files_print() || !write_claim(user_id)) {
             COBALT_LOGW("userdata: could not record who adopts the older files");
             claim_failed();
             return;
@@ -954,10 +1057,11 @@ adopt_older_files(uint32_t user_id, int profile)
    const bool no_signin = over != 0 || replaced || refused();
    bool all = true;
    for (size_t i = 0; i < PERSONAL_COUNT; i++) {
-      if (changed || (no_signin && is_signin(PERSONAL_FILES[i]))) {
+      if (changed || (no_signin && is_signin(PERSONAL_FILES[i])) ||
+          file_changed(i)) {
          char from[COBALT_PATH_MAX];
          /* Once it is over, what is there is not this take-over's business. */
-         if ((changed || over != 1) &&
+         if ((changed || over != 1 || !is_signin(PERSONAL_FILES[i])) &&
              (!cobalt_data_path(from, sizeof(from), PERSONAL_FILES[i]) ||
               !absent(from))) {
             all = false;
@@ -983,11 +1087,13 @@ files_held(void)
       return false;
    }
    bool there = false;
+   bool rewritten = false;
    char path[COBALT_PATH_MAX];
    for (size_t i = 0; i < PERSONAL_COUNT; i++) {
       there = there || (!is_signin(PERSONAL_FILES[i]) &&
                         cobalt_data_path(path, sizeof(path), PERSONAL_FILES[i]) &&
                         !absent(path));
+      rewritten = rewritten || file_changed(i);
    }
    if (!there) {
       return false;
@@ -996,7 +1102,8 @@ files_held(void)
    switch (read_claim(&claimant)) {
       case ID_FILE_OK:
          return claimant == s_user &&
-                (done < 0 || changed_marked() || signin_unchanged() != 1);
+                (done < 0 || rewritten || changed_marked() ||
+                 signin_unchanged() != 1);
       case ID_FILE_ABSENT:
          return s_claim_failed || refused() || quarantined();
       case ID_FILE_BAD:
