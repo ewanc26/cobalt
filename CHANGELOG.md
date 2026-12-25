@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- A saved sign-in sealed under an all-zero key, which could be read without any key, is now sealed again under a new one. ([#362](https://github.com/ewanc26/cobalt/pull/362))
+
 - Taking over an older sign-in no longer lets an all-zero `device.key`, left by a cut-short erase, push your own key aside. ([#361](https://github.com/ewanc26/cobalt/pull/361))
 
 - A key file left as all zeros by an interrupted erase is replaced before a sign-in is saved. ([#360](https://github.com/ewanc26/cobalt/pull/360))
