@@ -5812,6 +5812,16 @@ test_userdata_unwritable_marks(const char *root)
    CHECK(chmod(path, 0600) == 0);
    cobalt_userdata_set_marks_fail_for_test(false);
 
+   /* Not knowing whether a change was seen, with no mark to be had, is said. */
+   half_taken(root, "nomark-unknown", "device.key", dir, sizeof(dir));
+   snprintf(path, sizeof(path), "%s/users/legacy-changed", dir);
+   CHECK(symlink("legacy-changed", path) == 0);
+   cobalt_userdata_set_marks_fail_for_test(true);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_UNSAFE);
+   CHECK(older_intact(dir));
+   cobalt_userdata_set_marks_fail_for_test(false);
+   CHECK(remove(path) == 0);
+
    /* A newer sign-in that cannot be recorded as replacing it is said. */
    half_taken(root, "nomark-replace", "session.dat", dir, sizeof(dir));
    CHECK(!cobalt_userdata_legacy_may_return());

@@ -748,7 +748,9 @@ cobalt_userdata_legacy_sign_out(void)
          return COBALT_LEGACY_LEAVE;
       }
       if (done == 0) {
-         const int same = changed_marked() ? 0 : signin_unchanged();
+         /* A mark the card will not report on is "cannot tell", not "changed". */
+         const int seen = mark_state(CHANGED_MARK);
+         const int same = seen == 0 ? signin_unchanged() : seen == 1 ? 0 : -1;
          if (same != 1) {
             /* Written since it was claimed, or unreadable: never wiped. */
             const bool marked = refuse_mine();
