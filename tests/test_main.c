@@ -5752,6 +5752,28 @@ test_userdata_rewritten_after_claim(const char *root)
    CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
    CHECK(!have_file(dir, "session.dat"));
 
+   /* A new key alone is enough, and stays enough once the session has gone:
+    * it is neither moved into the profile nor wiped. */
+   half_taken(root, "new-key", "session.dat", dir, sizeof(dir));
+   put_file(dir, "device.key", "their key");
+   snprintf(path, sizeof(path), "%s/session.dat", dir);
+   CHECK(remove(path) == 0);
+   for (int i = 0; i < 2; i++) {
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(reads_as(dir, "device.key", "their key"));
+      CHECK(cobalt_userdata_legacy_held());
+   }
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(reads_as(dir, "device.key", "their key"));
+
+   /* Beside the claimed session, it does not replace the profile's own key. */
+   half_taken(root, "new-key-beside", "session.dat", dir, sizeof(dir));
+   put_file(dir, "device.key", "their key");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(reads_as(dir, "device.key", "their key"));
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(have_file(dir, "users/0/device.key"));
+
    /* A claim from before files were recorded proves nothing about them. */
    half_taken(root, "unprinted", "device.key", dir, sizeof(dir));
    char claim[64];
