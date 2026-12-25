@@ -151,16 +151,17 @@ device_key(unsigned char key[DEVICE_KEY_SIZE], bool create)
        * rather than silently keying off a prefix of something else. */
       bool exact = (read == DEVICE_KEY_SIZE) && (fgetc(f) == EOF);
       fclose(f);
-      /* All zeros is what a cut-short erase leaves, and is no key. */
+      /* All zeros is what a cut-short erase leaves, and anyone could use it:
+       * never seal with one. Reading with it stays, so that whatever was
+       * already sealed under it is not stranded; the next save replaces it. */
       unsigned char any = 0;
       for (size_t i = 0; exact && i < DEVICE_KEY_SIZE; i++) {
          any |= key[i];
       }
-      exact = exact && any != 0;
-      if (exact) {
+      if (exact && (!create || any != 0)) {
          return true;
       }
-      COBALT_LOGW("session store: %s is not %d bytes", path,
+      COBALT_LOGW("session store: %s is not a usable %d-byte key", path,
                   DEVICE_KEY_SIZE);
       wipe(key, DEVICE_KEY_SIZE);
    }
