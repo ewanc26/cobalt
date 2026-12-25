@@ -3,6 +3,7 @@
 #include "util/paths.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -25,7 +26,10 @@
 #define REFUSED_MARK "legacy-refused"
 
 #define OWNER_TAG "cobalt-owner 1"
-#define CLAIM_TAG "cobalt-claim 1"
+/* A claim also records what the older session files held. One made without
+ * that record cannot say which sign-in it covers; no release wrote either. */
+#define CLAIM_TAG "cobalt-claim 2"
+#define CLAIM_TAG_UNPRINTED "cobalt-claim 1"
 
 /*
  * What an older build kept in the data directory and is now per user, in the
@@ -56,12 +60,23 @@ typedef enum {
    ID_FILE_BAD,
 } id_file_result;
 
+/* The session files a claim covers, as they were when it was made. */
+#define PRINTED_COUNT 2
+#define PRINT_NONE UINT32_MAX
+
+typedef struct {
+   uint32_t length[PRINTED_COUNT];
+   uint32_t high[PRINTED_COUNT];
+   uint32_t low[PRINTED_COUNT];
+} signin_print;
+
 static cobalt_userdata_state s_state = COBALT_USERDATA_UNSET;
 static int s_profile = -1;
 static uint32_t s_user = 0;
 static bool s_held = false;
 static bool s_claim_failed = false;
 static bool s_marks_fail = false;
+static bool s_may_return = false;
 static int (*s_rename)(const char *, const char *) = NULL;
 
 static bool
@@ -121,7 +136,7 @@ read_id_file(const char *path, const char *tag, uint32_t *id)
 
 /* Temporary file then rename, so the file is either whole or not there. */
 static bool
-write_id_file(const char *path, const char *tag, uint32_t id)
+write_whole_file(const char *path, const char *text)
 {
    char tmp[COBALT_PATH_MAX];
    int n = snprintf(tmp, sizeof(tmp), "%s.tmp", path);
@@ -133,7 +148,7 @@ write_id_file(const char *path, const char *tag, uint32_t id)
    if (!f) {
       return false;
    }
-   bool ok = fprintf(f, "%s %08x\n", tag, (unsigned) id) > 0 && fflush(f) == 0;
+   bool ok = fputs(text, f) >= 0 && fflush(f) == 0;
    if (ok) {
       (void) fsync(fileno(f));
    }
@@ -145,6 +160,81 @@ write_id_file(const char *path, const char *tag, uint32_t id)
       return false;
    }
    return true;
+}
+
+static bool
+write_id_file(const char *path, const char *tag, uint32_t id)
+{
+   char text[64];
+   const int n = snprintf(text, sizeof(text), "%s %08x\n", tag, (unsigned) id);
+   return n > 0 && (size_t) n < sizeof(text) && write_whole_file(path, text);
+}
+
+/* PRINT_NONE for a file that is not there. False if it cannot be read. */
+static bool
+print_file(const char *name, uint32_t *length, uint32_t *high, uint32_t *low)
+{
+   *length = PRINT_NONE;
+   *high = 0;
+   *low = 0;
+   char path[COBALT_PATH_MAX];
+   if (!cobalt_data_path(path, sizeof(path), name)) {
+      return false;
+   }
+   FILE *f = fopen(path, "rb");
+   if (!f) {
+      return absent(path);
+   }
+   uint64_t hash = 14695981039346656037ull; /* FNV-1a */
+   uint32_t total = 0;
+   unsigned char buf[256];
+   size_t n;
+   bool shredded = false;
+   while ((n = fread(buf, 1, sizeof(buf), f)) > 0 && total < (1u << 20)) {
+      if (total == 0 && n >= 16) {
+         static const unsigned char ZEROS[16];
+         /* A wipe writes zeros from the start: a file it reached, even part
+          * way, holds no sign-in and may be finished off. */
+         shredded = memcmp(buf, ZEROS, sizeof(ZEROS)) == 0;
+      }
+      for (size_t i = 0; i < n; i++) {
+         hash = (hash ^ buf[i]) * 1099511628211ull;
+      }
+      total += (uint32_t) n;
+   }
+   const bool ok = !ferror(f) && total < (1u << 20);
+   fclose(f);
+   if (ok && shredded) {
+      return true; /* as if it had gone: *length is still PRINT_NONE */
+   }
+   *length = total;
+   *high = (uint32_t) (hash >> 32);
+   *low = (uint32_t) hash;
+   return ok;
+}
+
+static bool
+print_signin(signin_print *p)
+{
+   static const char *const NAMES[PRINTED_COUNT] = { SESSION_FILE,
+                                                     SESSION_TMP_FILE };
+   bool ok = true;
+   for (int i = 0; i < PRINTED_COUNT; i++) {
+      ok = print_file(NAMES[i], &p->length[i], &p->high[i], &p->low[i]) && ok;
+   }
+   return ok;
+}
+
+static bool
+format_claim(char *out, size_t out_size, uint32_t id, const signin_print *p)
+{
+   const int n = snprintf(out, out_size,
+                          CLAIM_TAG " %08x %08x %08x %08x %08x %08x %08x\n",
+                          (unsigned) id, (unsigned) p->length[0],
+                          (unsigned) p->high[0], (unsigned) p->low[0],
+                          (unsigned) p->length[1], (unsigned) p->high[1],
+                          (unsigned) p->low[1]);
+   return n > 0 && (size_t) n < out_size;
 }
 
 static bool
@@ -358,14 +448,95 @@ has_own_signin(void)
    return false;
 }
 
+/* `print` is left unset, with `*printed` false, for a claim made without one. */
 static id_file_result
-read_claim(uint32_t *claimant)
+read_claim_print(uint32_t *claimant, signin_print *print, bool *printed)
 {
    char path[COBALT_PATH_MAX];
+   *printed = false;
    if (!cobalt_data_path(path, sizeof(path), CLAIM_FILE)) {
       return ID_FILE_BAD;
    }
-   return read_id_file(path, CLAIM_TAG, claimant);
+   FILE *f = fopen(path, "rb");
+   if (!f) {
+      return absent(path) ? ID_FILE_ABSENT : ID_FILE_BAD;
+   }
+   char buf[128];
+   const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+   fclose(f);
+   buf[n] = '\0';
+
+   unsigned v[7];
+   char again[128];
+   if (strncmp(buf, CLAIM_TAG " ", strlen(CLAIM_TAG " ")) != 0) {
+      return read_id_file(path, CLAIM_TAG_UNPRINTED, claimant);
+   }
+   if (sscanf(buf + strlen(CLAIM_TAG), " %8x %8x %8x %8x %8x %8x %8x", &v[0],
+              &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) != 7 || v[0] == 0) {
+      return ID_FILE_BAD;
+   }
+   for (int i = 0; i < PRINTED_COUNT; i++) {
+      print->length[i] = v[1 + 3 * i];
+      print->high[i] = v[2 + 3 * i];
+      print->low[i] = v[3 + 3 * i];
+   }
+   if (!format_claim(again, sizeof(again), v[0], print) || strcmp(again, buf) != 0) {
+      return ID_FILE_BAD;
+   }
+   *claimant = v[0];
+   *printed = true;
+   return ID_FILE_OK;
+}
+
+static id_file_result
+read_claim(uint32_t *claimant)
+{
+   signin_print print;
+   bool printed;
+   return read_claim_print(claimant, &print, &printed);
+}
+
+static bool
+write_claim(uint32_t user_id)
+{
+   char path[COBALT_PATH_MAX];
+   char text[128];
+   signin_print print;
+   return cobalt_data_path(path, sizeof(path), CLAIM_FILE) &&
+          print_signin(&print) &&
+          format_claim(text, sizeof(text), user_id, &print) &&
+          write_whole_file(path, text);
+}
+
+/*
+ * 1 if every older session file still there is the one that was claimed, 0 if
+ * one is not, -1 if that cannot be told. A file that has gone leaves nothing to
+ * take or wipe, and an interrupted take-over moves them one at a time.
+ */
+static int
+signin_unchanged(void)
+{
+   uint32_t claimant = 0;
+   signin_print then;
+   signin_print now;
+   bool printed;
+   if (read_claim_print(&claimant, &then, &printed) != ID_FILE_OK) {
+      return -1;
+   }
+   if (!printed) {
+      return 0;
+   }
+   if (!print_signin(&now)) {
+      return -1;
+   }
+   for (int i = 0; i < PRINTED_COUNT; i++) {
+      if (now.length[i] != PRINT_NONE &&
+          (now.length[i] != then.length[i] || now.high[i] != then.high[i] ||
+           now.low[i] != then.low[i])) {
+         return 0;
+      }
+   }
+   return 1;
 }
 
 static bool
@@ -381,6 +552,16 @@ refused(void)
    char path[COBALT_PATH_MAX];
    return profile_path(path, sizeof(path), s_profile, REFUSED_MARK) &&
           !absent(path);
+}
+
+/* refused() counts a mark the card will not report on. This does not. */
+static bool
+refused_for_certain(void)
+{
+   char path[COBALT_PATH_MAX];
+   struct stat st;
+   return profile_path(path, sizeof(path), s_profile, REFUSED_MARK) &&
+          stat(path, &st) == 0;
 }
 
 static bool
@@ -452,7 +633,7 @@ adopt_older_files(uint32_t user_id, int profile)
          if (quarantined() || refused()) {
             return;
          }
-         if (!write_id_file(claim, CLAIM_TAG, user_id)) {
+         if (!write_claim(user_id)) {
             COBALT_LOGW("userdata: could not record who adopts the older files");
             claim_failed();
             return;
@@ -474,10 +655,16 @@ adopt_older_files(uint32_t user_id, int profile)
    /* A sign-in of this user's own stands; an older one must not take its place
     * if theirs is later cleared. */
    const int over = mark_state(SIGNIN_OVER_MARK);
-   if (over == 0 && has_own_signin() && signin_waiting() && !refuse_mine()) {
+   const bool unchanged = signin_unchanged() == 1;
+   const bool replaced = over == 0 && has_own_signin() && signin_waiting();
+   if (replaced && !refuse_mine()) {
       COBALT_LOGW("userdata: the replaced older sign-in could not be marked");
+      s_may_return = unchanged;
    }
-   const bool no_signin = over != 0 || refused();
+   /* Written since it was claimed, or unreadable: not known to be this user's,
+    * so it is neither moved nor counted as dealt with. */
+   const bool changed = over == 0 && !unchanged;
+   const bool no_signin = over != 0 || changed || replaced || refused();
    bool all = true;
    for (size_t i = 0; i < PERSONAL_COUNT; i++) {
       if (no_signin && is_signin(PERSONAL_FILES[i])) {
@@ -504,13 +691,18 @@ void
 cobalt_userdata_refresh_held(void)
 {
    s_held = false;
+   /* Gone, finished with, or marked for certain: it cannot come back. */
+   if (done_state() == 1 || !signin_waiting() || refused_for_certain()) {
+      s_may_return = false;
+   }
    if (s_state != COBALT_USERDATA_READY || done_state() == 1 || !legacy_present()) {
       return;
    }
    uint32_t claimant = 0;
    switch (read_claim(&claimant)) {
       case ID_FILE_OK:
-         s_held = claimant == s_user && (refused() || done_state() < 0);
+         s_held = claimant == s_user &&
+                  (refused() || done_state() < 0 || signin_unchanged() != 1);
          break;
       case ID_FILE_ABSENT:
          s_held = s_claim_failed || refused() || quarantined();
@@ -538,7 +730,16 @@ cobalt_userdata_legacy_sign_out(void)
          return COBALT_LEGACY_LEAVE;
       }
       if (done == 0) {
-         /* Marked before anything is wiped, so that losing power part way
+         const int same = signin_unchanged();
+         if (same != 1) {
+            /* Written since it was claimed, or unreadable: never wiped. */
+            const bool marked = refuse_mine();
+            return same == 0 || marked ? COBALT_LEGACY_HELD
+                                       : COBALT_LEGACY_UNSAFE;
+         }
+         /* It is proven this user's, so it is wiped even if the mark cannot be
+          * written: keeping it would let it be adopted again unasked.
+          * Marked before anything is wiped, so that losing power part way
           * through cannot bring back what is left. */
          if (!refuse_mine()) {
             COBALT_LOGW("userdata: the older sign-in could not be marked before wiping");
@@ -563,6 +764,7 @@ cobalt_userdata_supersede_legacy(void)
       if (cobalt_data_path(path, sizeof(path), NAMES[i]) && !absent(path)) {
          if (!refuse_mine()) {
             COBALT_LOGW("userdata: the replaced older sign-in could not be marked");
+            s_may_return = signin_unchanged() == 1;
          }
          cobalt_userdata_refresh_held();
          return;
@@ -574,6 +776,12 @@ bool
 cobalt_userdata_legacy_held(void)
 {
    return s_held;
+}
+
+bool
+cobalt_userdata_legacy_may_return(void)
+{
+   return s_may_return;
 }
 
 bool
@@ -604,6 +812,7 @@ cobalt_userdata_init(uint32_t user_id)
    s_user = user_id;
    s_held = false;
    s_claim_failed = false;
+   s_may_return = false;
 
    if (user_id == 0) {
       COBALT_LOGW("userdata: console user not identified; nothing personal "

@@ -144,6 +144,8 @@ cobalt_app_create(void)
       cobalt_app_set_notice(app, "No folder on the SD card for this user, so "
                                  "sign-in, settings and drafts will not be "
                                  "saved.", true);
+   } else if (cobalt_userdata_legacy_may_return()) {
+      cobalt_app_set_notice(app, "An older sign-in on the card may come back.", true);
    } else if (cobalt_userdata_legacy_held() && !cobalt_session_store_exists()) {
       cobalt_app_set_notice(app, "An older sign-in on the card was not used. "
                                  "Sign in again.", true);
@@ -573,7 +575,8 @@ handle_job_result(cobalt_app *app, const cobalt_job_result *result)
             char message[COBALT_MESSAGE_MAX];
             snprintf(message, sizeof(message), "Signed in as %s",
                      cobalt_session_handle());
-            set_notice(app, message, false);
+            set_notice(app, result->message[0] ? result->message : message,
+                       result->message[0] != '\0');
             /* Warm the feed while the user is still looking at the menu, so
              * opening it is instant rather than a spinner. */
             cobalt_timeline_rewind(&app->timeline);

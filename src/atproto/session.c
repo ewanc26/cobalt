@@ -585,13 +585,16 @@ run_job_kind(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state
 static cobalt_job_result
 run_job(cobalt_job_kind kind, const cobalt_job_input *in, cobalt_auth_state *state)
 {
-   const cobalt_job_result r = run_job_kind(kind, in, state);
+   cobalt_job_result r = run_job_kind(kind, in, state);
    if (r.ok && *state == COBALT_AUTH_SIGNED_IN && cobalt_session_store_exists() &&
        (kind == COBALT_JOB_LOGIN ||
         kind == COBALT_JOB_OAUTH ||
         kind == COBALT_JOB_RESUME ||
         kind == COBALT_JOB_OAUTH_DIRECT)) {
       cobalt_userdata_supersede_legacy();
+      if (cobalt_userdata_legacy_may_return() && !r.message[0]) {
+         cobalt_session_set_message(&r, "An older sign-in on the card may come back.");
+      }
    }
    return r;
 }
