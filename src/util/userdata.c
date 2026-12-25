@@ -162,7 +162,8 @@ write_whole_file(const char *path, const char *text)
    if (fclose(f) != 0) {
       ok = false;
    }
-   if (!ok || rename(tmp, path) != 0) {
+   int (*move)(const char *, const char *) = s_rename ? s_rename : rename;
+   if (!ok || move(tmp, path) != 0) {
       remove(tmp);
       return false;
    }
@@ -285,9 +286,14 @@ write_files_print(void)
    }
    char path[COBALT_PATH_MAX];
    char text[256];
-   return cobalt_data_path(path, sizeof(path), FILES_PRINT_FILE) &&
-          format_files_print(text, sizeof(text), &p) &&
-          write_whole_file(path, text);
+   if (!cobalt_data_path(path, sizeof(path), FILES_PRINT_FILE) ||
+       !format_files_print(text, sizeof(text), &p)) {
+      return false;
+   }
+   /* One may be left over, and rename() does not replace a file on FAT. There
+    * is no claim yet for it to count beside. */
+   (void) remove(path);
+   return write_whole_file(path, text);
 }
 
 static bool

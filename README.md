@@ -256,7 +256,8 @@ as `users/legacy-changed`. If only drafts, a queue or settings are left,
 Diagnostics shows `older files held` on the Profile row.
 
 Drafts, queued posts, settings and the post language are checked the same way,
-each on its own: one that has been written or added since stays on the card,
+each on its own: one that has been written or added since, or that cannot be
+read when checked, stays on the card,
 and the Profile row says so.
 
 #### Getting held files back

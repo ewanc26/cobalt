@@ -5995,6 +5995,14 @@ file_still_waiting(const char *root, const char *name, const char *file,
    cobalt_userdata_set_rename_for_test(NULL);
 }
 
+/* rename() as the Wii U's FAT has it: it will not replace a file. */
+static int
+fat_rename(const char *from, const char *to)
+{
+   struct stat st;
+   return stat(to, &st) == 0 ? -1 : rename(from, to);
+}
+
 static void
 test_userdata_files_written_after_claim(const char *root)
 {
@@ -6065,6 +6073,20 @@ test_userdata_files_written_after_claim(const char *root)
       CHECK(cobalt_userdata_legacy_files_held());
    }
 
+   /* A record left with no claim, by a power cut or the recovery steps, is
+    * replaced. */
+   fresh_userdata_root(root, "left-over", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "queue.dat", "queued");
+   snprintf(path, sizeof(path), "%s/users", dir);
+   (void) mkdir(path, 0700);
+   put_file(dir, "users/legacy-claim-files", "from a take-over before");
+   cobalt_userdata_set_rename_for_test(fat_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(reads_as(dir, "users/0/queue.dat", "queued"));
+   CHECK(signed_in_as("older.test"));
+
    /* A record that cannot be made: nothing is claimed. */
    fresh_userdata_root(root, "record-fails", dir, sizeof(dir));
    make_older_signin(dir, "older.test");
@@ -6074,6 +6096,7 @@ test_userdata_files_written_after_claim(const char *root)
    snprintf(users, sizeof(users), "%s/users", dir);
    (void) mkdir(users, 0700);
    CHECK(mkdir(path, 0700) == 0);
+   put_file(dir, "users/legacy-claim-files/in-the-way", "");
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
    CHECK(have_file(dir, "queue.dat"));
    CHECK(have_file(dir, "session.dat"));

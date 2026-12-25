@@ -112,7 +112,7 @@ bool cobalt_userdata_has_kept(void);
 /* Test seam: make the marks fail to write. */
 void cobalt_userdata_set_marks_fail_for_test(bool fail);
 
-/* Test seam: replace rename() during adoption. NULL restores it. */
+/* Test seam: replace rename(), for adoption and its records. NULL restores it. */
 void cobalt_userdata_set_rename_for_test(int (*fn)(const char *, const char *));
 
 #ifdef __cplusplus
