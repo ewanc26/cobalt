@@ -6223,6 +6223,73 @@ test_userdata_unclaimed_files_held(const char *root)
    CHECK(reads_as(dir, "queue.dat", "queued"));
 }
 
+static void
+test_userdata_unknown_done_held(const char *root)
+{
+   begin("per-user storage: held when the card cannot say the take-over is done");
+   char dir[512];
+   char path[1024];
+   char name[32];
+   static const char *const FILES[] = { "settings.dat", "queue.dat",
+                                        "drafts.dat", "postlang.txt" };
+
+   for (int i = 0; i < 4; i++) {
+      snprintf(name, sizeof(name), "unknown-done-%d", i);
+      fresh_userdata_root(root, name, dir, sizeof(dir));
+      put_file(dir, FILES[i], "left by an older build");
+      snprintf(path, sizeof(path), "%s/users", dir);
+      (void) mkdir(path, 0700);
+      snprintf(path, sizeof(path), "%s/users/legacy-done", dir);
+      CHECK(symlink("legacy-done", path) == 0);
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(cobalt_userdata_legacy_files_held());
+      CHECK(!have_file(dir, "users/legacy-claim"));
+
+      /* The card answers again, and someone else starts. */
+      CHECK(remove(path) == 0);
+      CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+      CHECK(cobalt_userdata_legacy_files_held());
+      CHECK(reads_as(dir, FILES[i], "left by an older build"));
+      CHECK(!have_file(dir, "users/legacy-claim"));
+
+      /* By hand they come back. */
+      snprintf(path, sizeof(path), "%s/users/legacy-quarantine", dir);
+      CHECK(rmdir(path) == 0);
+      for (int k = 0; k < 2; k++) {
+         snprintf(path, sizeof(path), "%s/users/%d/legacy-refused", dir, k);
+         (void) rmdir(path);
+      }
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(!have_file(dir, FILES[i]));
+   }
+
+   /* With a claim already made, only the claimant could take them anyway, and
+    * does once the card answers. */
+   file_still_waiting(root, "unknown-done-claimed", "queue.dat", dir,
+                      sizeof(dir));
+   snprintf(path, sizeof(path), "%s/users/legacy-done", dir);
+   CHECK(symlink("legacy-done", path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_legacy_files_held());
+   CHECK(remove(path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!have_file(dir, "queue.dat"));
+   snprintf(path, sizeof(path), "%s/users/legacy-quarantine", dir);
+   struct stat st;
+   CHECK(stat(path, &st) != 0);
+
+   /* Nothing older there: nothing to mark. */
+   fresh_userdata_root(root, "unknown-done-none", dir, sizeof(dir));
+   snprintf(path, sizeof(path), "%s/users", dir);
+   (void) mkdir(path, 0700);
+   snprintf(path, sizeof(path), "%s/users/legacy-done", dir);
+   CHECK(symlink("legacy-done", path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_userdata_legacy_files_held());
+   snprintf(path, sizeof(path), "%s/users/legacy-quarantine", dir);
+   CHECK(stat(path, &st) != 0);
+}
+
 /* The claim says who took the older files over, not who wrote them: one written
  * since is neither taken nor wiped. */
 static void
@@ -7019,6 +7086,7 @@ test_userdata(const char *root)
    test_userdata_files_held(root);
    test_userdata_files_written_after_claim(root);
    test_userdata_unclaimed_files_held(root);
+   test_userdata_unknown_done_held(root);
    test_userdata_keeps_sealing_key(root);
    test_userdata_keeps_unreadable(root);
    test_userdata_leaves_wiped(root);
