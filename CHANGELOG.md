@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- A key file left as all zeros by an interrupted erase is no longer used to protect a new sign-in; a new key is made instead. ([#360](https://github.com/ewanc26/cobalt/pull/360))
+
 - A half-erased earlier sign-in is no longer moved into your folder or reported as held. ([#356](https://github.com/ewanc26/cobalt/pull/356))
 
 - A saved session that cannot be read is now kept on the card, with its key, instead of being erased or written over. Signing out erases one still in your folder but not kept copies, and says they are there unless it has another warning to give. ([#355](https://github.com/ewanc26/cobalt/pull/355))
