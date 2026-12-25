@@ -45,6 +45,7 @@ jobs:
       - run: tools/check-parity-selftest.sh
       - run: tools/check-parity.sh
       - run: tools/check-guide-selftest.sh
+      - run: tools/fetch_cacert-selftest.sh
       - run: python3 tools/check-guide.py
 
   host-tests:

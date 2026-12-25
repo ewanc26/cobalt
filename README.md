@@ -417,6 +417,19 @@ Mozilla trust set changes:
 make cacert
 ```
 
+By default the build keeps only the roots listed in
+[`tools/fetch_cacert.sh`](tools/fetch_cacert.sh), because parsing the whole set
+on every connection is slow on a Wii U. A listed root that Mozilla has dropped
+is left out, and the script names it. Build with `COBALT_CACERT_FULL=1` to keep
+Mozilla's whole set, for a server whose certificates come from somewhere else.
+
+HTTPS goes over TLS 1.2, using devkitPro's curl and mbedTLS (2.28.8 when last
+checked, 25 December 2026). That mbedTLS build has P-384, SHA-384 and RSA
+enabled, so it has what certificate authorities moving off P-256 need.
+
+**Known limit:** it has no TLS 1.3 and no post-quantum (ML-KEM) key exchange, so
+neither does Cobalt. A server that required either could not be reached.
+
 An offline build can still complete without the bundle, but HTTPS requests
 will fail certificate verification on the console.
 
