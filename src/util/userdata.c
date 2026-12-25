@@ -62,8 +62,8 @@ typedef enum {
    ID_FILE_BAD,
 } id_file_result;
 
-/* The session files a claim covers, as they were when it was made. */
-#define PRINTED_COUNT 2
+/* The sign-in files a claim covers, as they were when it was made. */
+#define PRINTED_COUNT 3
 #define PRINT_NONE UINT32_MAX
 
 typedef struct {
@@ -219,7 +219,8 @@ static bool
 print_signin(signin_print *p)
 {
    static const char *const NAMES[PRINTED_COUNT] = { SESSION_FILE,
-                                                     SESSION_TMP_FILE };
+                                                     SESSION_TMP_FILE,
+                                                     KEY_FILE };
    bool ok = true;
    for (int i = 0; i < PRINTED_COUNT; i++) {
       ok = print_file(NAMES[i], &p->length[i], &p->high[i], &p->low[i]) && ok;
@@ -231,11 +232,12 @@ static bool
 format_claim(char *out, size_t out_size, uint32_t id, const signin_print *p)
 {
    const int n = snprintf(out, out_size,
-                          CLAIM_TAG " %08x %08x %08x %08x %08x %08x %08x\n",
+                          CLAIM_TAG " %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
                           (unsigned) id, (unsigned) p->length[0],
                           (unsigned) p->high[0], (unsigned) p->low[0],
                           (unsigned) p->length[1], (unsigned) p->high[1],
-                          (unsigned) p->low[1]);
+                          (unsigned) p->low[1], (unsigned) p->length[2],
+                          (unsigned) p->high[2], (unsigned) p->low[2]);
    return n > 0 && (size_t) n < out_size;
 }
 
@@ -468,13 +470,14 @@ read_claim_print(uint32_t *claimant, signin_print *print, bool *printed)
    fclose(f);
    buf[n] = '\0';
 
-   unsigned v[7];
+   unsigned v[10];
    char again[128];
    if (strncmp(buf, CLAIM_TAG " ", strlen(CLAIM_TAG " ")) != 0) {
       return read_id_file(path, CLAIM_TAG_UNPRINTED, claimant);
    }
-   if (sscanf(buf + strlen(CLAIM_TAG), " %8x %8x %8x %8x %8x %8x %8x", &v[0],
-              &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) != 7 || v[0] == 0) {
+   if (sscanf(buf + strlen(CLAIM_TAG), " %8x %8x %8x %8x %8x %8x %8x %8x %8x %8x",
+              &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8],
+              &v[9]) != 10 || v[0] == 0) {
       return ID_FILE_BAD;
    }
    for (int i = 0; i < PRINTED_COUNT; i++) {
