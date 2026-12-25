@@ -2405,6 +2405,23 @@ test_chat_start_target(void)
    /* One job at a time, so only the first valid start can be queued here. */
    CHECK(cobalt_session_begin_chat_start("@alice.bsky.social"));
    CHECK_STR(cobalt_session_chat_started_convo(), "");
+   cobalt_session_shutdown();
+}
+
+/* A second session over a running one must not leave that one's worker
+ * behind: it goes on to wait beside the new one, and shutdown, which wakes one,
+ * can then wait for ever on the other. */
+static void
+test_session_init_twice(void)
+{
+   begin("starting a session twice leaves one worker");
+
+   cobalt_session_init();
+   CHECK(cobalt_session_workers_for_test() == 1);
+   cobalt_session_init();
+   CHECK(cobalt_session_workers_for_test() == 1);
+   cobalt_session_shutdown();
+   CHECK(cobalt_session_workers_for_test() == 0);
 }
 
 static void
@@ -7200,6 +7217,7 @@ main(int argc, char **argv)
    test_messages_group();
    test_messages_start();
    test_chat_start_target();
+   test_session_init_twice();
    test_paging_stops_when_the_window_fills();
    test_selection_survives_a_shrinking_list();
    test_session_request_handshake();

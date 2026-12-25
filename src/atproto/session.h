@@ -153,9 +153,12 @@ typedef struct {
  * Brings up the session layer: locates the bundled CA bundle and starts the
  * worker thread. Returns false if sign-in cannot work at all (no Wolfram, or
  * no trust store) — the app still runs, and cobalt_session_blocker() says why.
+ * Called again, it shuts the running session down first.
  */
 bool cobalt_session_init(void);
 void cobalt_session_shutdown(void);
+/* Test seam: how many of those workers have been started and not yet joined. */
+int cobalt_session_workers_for_test(void);
 
 /* --- capability reporting, for the diagnostics screen --- */
 
