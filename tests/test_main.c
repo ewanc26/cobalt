@@ -5592,6 +5592,223 @@ test_userdata_unfinished_save_goes_first(const char *root)
 }
 
 static void
+half_taken(const char *root, const char *name, const char *stuck, char *dir,
+           size_t dir_size)
+{
+   fresh_userdata_root(root, name, dir, dir_size);
+   make_older_signin(dir, "older.test");
+   s_refuse_name = stuck;
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+}
+
+static bool
+reads_as(const char *dir, const char *rel, const char *text)
+{
+   char path[1024];
+   char got[256];
+   snprintf(path, sizeof(path), "%s/%s", dir, rel);
+   FILE *f = fopen(path, "rb");
+   if (!f) {
+      return false;
+   }
+   const size_t n = fread(got, 1, sizeof(got) - 1, f);
+   fclose(f);
+   got[n] = '\0';
+   return strcmp(got, text) == 0;
+}
+
+/* The claim says who took the older files over, not who wrote them: one written
+ * since is neither taken nor wiped. */
+static void
+test_userdata_rewritten_after_claim(const char *root)
+{
+   begin("per-user storage: an older sign-in written since the claim is left alone");
+   char dir[512];
+   char path[1024];
+
+   /* Whichever file was stuck, and whether or not the marks can be written. */
+   const char *const stuck[] = { "device.key", "session.dat" };
+   for (int i = 0; i < 4; i++) {
+      char name[32];
+      snprintf(name, sizeof(name), "rewritten-%d", i);
+      half_taken(root, name, stuck[i % 2], dir, sizeof(dir));
+      put_file(dir, "session.dat", "another user's session");
+      if (i % 2 == 0) {
+         put_file(dir, "device.key", "their key");
+      }
+      cobalt_userdata_set_marks_fail_for_test(i >= 2);
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(cobalt_userdata_legacy_held());
+      CHECK(!cobalt_userdata_legacy_may_return());
+      CHECK(!cobalt_session_store_exists());
+      CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+      CHECK(reads_as(dir, "session.dat", "another user's session"));
+      if (i % 2 == 0) {
+         CHECK(reads_as(dir, "device.key", "their key"));
+      }
+      cobalt_userdata_set_marks_fail_for_test(false);
+   }
+
+   /* Rewritten between start-up and signing out. */
+   half_taken(root, "rewritten-later", "device.key", dir, sizeof(dir));
+   put_file(dir, "session.dat", "another user's session");
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(reads_as(dir, "session.dat", "another user's session"));
+   CHECK(have_file(dir, "device.key"));
+
+   /* An unfinished save that was not there when claimed. */
+   half_taken(root, "added-tmp", "device.key", dir, sizeof(dir));
+   put_file(dir, "session.dat.tmp", "written since");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(reads_as(dir, "session.dat.tmp", "written since"));
+   CHECK(have_file(dir, "session.dat"));
+
+   /* One written after the claimed one had already moved. */
+   fresh_userdata_root(root, "tmp-again", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "session.dat.tmp", "half a save");
+   s_refuse_name = "session.dat";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(have_file(dir, "users/0/session.dat.tmp"));
+   put_file(dir, "session.dat.tmp", "written since");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_legacy_held());
+   CHECK(reads_as(dir, "session.dat.tmp", "written since"));
+   CHECK(have_file(dir, "session.dat"));
+
+   /* With nothing rewritten, the moved one does not stop its owner wiping. */
+   fresh_userdata_root(root, "tmp-gone", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "session.dat.tmp", "half a save");
+   s_refuse_name = "session.dat";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
+   CHECK(!have_file(dir, "session.dat"));
+
+   /* A claim from before files were recorded proves nothing about them. */
+   half_taken(root, "unprinted", "device.key", dir, sizeof(dir));
+   char claim[64];
+   snprintf(claim, sizeof(claim), "cobalt-claim 1 %08x\n", (unsigned) TEST_USER_A);
+   put_file(dir, "users/legacy-claim", claim);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_legacy_held());
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(older_intact(dir));
+
+   /* The files cannot be read now. */
+   half_taken(root, "unreadable", "device.key", dir, sizeof(dir));
+   snprintf(path, sizeof(path), "%s/session.dat", dir);
+   CHECK(chmod(path, 0000) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_legacy_held());
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(chmod(path, 0600) == 0);
+   CHECK(older_intact(dir));
+
+   /* Nor when the claim is made: nobody is named, and nothing moves. */
+   fresh_userdata_root(root, "unreadable-claim", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   snprintf(path, sizeof(path), "%s/session.dat", dir);
+   CHECK(chmod(path, 0000) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(chmod(path, 0600) == 0);
+   CHECK(!have_file(dir, "users/legacy-claim"));
+   CHECK(cobalt_userdata_legacy_held());
+   CHECK(older_intact(dir));
+}
+
+/* Marks that will not write, on a sign-in proven to be this user's. */
+static void
+test_userdata_unwritable_marks(const char *root)
+{
+   begin("per-user storage: a mark that cannot be written");
+   char dir[512];
+   char path[1024];
+
+   /* Signing out still wipes it, and nothing comes back. */
+   half_taken(root, "nomark-wipe", "device.key", dir, sizeof(dir));
+   cobalt_userdata_set_marks_fail_for_test(true);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
+   CHECK(!have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "device.key"));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+   cobalt_userdata_set_marks_fail_for_test(false);
+
+   /* If the wipe fails too, that is what is reported. */
+   half_taken(root, "nomark-stuck", "device.key", dir, sizeof(dir));
+   snprintf(path, sizeof(path), "%s/session.dat", dir);
+   cobalt_userdata_set_marks_fail_for_test(true);
+   CHECK(chmod(path, 0400) == 0);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_FAILED);
+   CHECK(chmod(path, 0600) == 0);
+   cobalt_userdata_set_marks_fail_for_test(false);
+
+   /* A newer sign-in that cannot be recorded as replacing it is said. */
+   half_taken(root, "nomark-replace", "session.dat", dir, sizeof(dir));
+   CHECK(!cobalt_userdata_legacy_may_return());
+   cobalt_userdata_set_marks_fail_for_test(true);
+   sign_in("fresh.test");
+   cobalt_userdata_supersede_legacy();
+   CHECK(cobalt_userdata_legacy_may_return());
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_legacy_may_return()); /* found again at start-up */
+   CHECK(signed_in_as("fresh.test"));
+   CHECK(have_file(dir, "session.dat"));
+
+   /* A mark the card will not report on does not end the warning. */
+   snprintf(path, sizeof(path), "%s/users/0/legacy-refused", dir);
+   CHECK(symlink("legacy-refused", path) == 0);
+   cobalt_userdata_refresh_held();
+   CHECK(cobalt_userdata_legacy_may_return());
+   CHECK(remove(path) == 0);
+
+   /* Once the mark can be written after all, it cannot come back. */
+   cobalt_userdata_set_marks_fail_for_test(false);
+   cobalt_userdata_supersede_legacy();
+   CHECK(!cobalt_userdata_legacy_may_return());
+   CHECK(cobalt_userdata_legacy_held());
+
+   /* Signing out wipes it, and the warning goes with it. */
+   half_taken(root, "nomark-gone", "session.dat", dir, sizeof(dir));
+   cobalt_userdata_set_marks_fail_for_test(true);
+   sign_in("fresh.test");
+   cobalt_userdata_supersede_legacy();
+   CHECK(cobalt_userdata_legacy_may_return());
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
+   CHECK(!cobalt_userdata_legacy_may_return());
+   cobalt_userdata_set_marks_fail_for_test(false);
+
+   /* A wipe that got part way can be finished; an emptied file is not one. */
+   for (int i = 0; i < 2; i++) {
+      half_taken(root, i ? "emptied" : "zeroed", "device.key", dir, sizeof(dir));
+      snprintf(path, sizeof(path), "%s/session.dat", dir);
+      FILE *f = fopen(path, "r+b");
+      CHECK(f != NULL);
+      static const char zeros[16];
+      CHECK(f && fwrite(zeros, 1, sizeof(zeros), f) == sizeof(zeros));
+      if (f) {
+         fclose(f);
+      }
+      if (i) {
+         put_file(dir, "session.dat", "");
+      }
+      CHECK(cobalt_session_store_sign_out() ==
+            (i ? COBALT_SIGN_OUT_LEGACY_HELD : COBALT_SIGN_OUT_DONE));
+      CHECK(have_file(dir, "session.dat") == (i != 0));
+   }
+}
+
+static void
 test_userdata(const char *root)
 {
    test_userdata_users_are_separate(root);
@@ -5610,6 +5827,8 @@ test_userdata(const char *root)
    test_userdata_adopts_unfinished_save(root);
    test_userdata_key_of_unfinished_save(root);
    test_userdata_stranded_key(root);
+   test_userdata_rewritten_after_claim(root);
+   test_userdata_unwritable_marks(root);
 
    /* Back to the directory and user the other tests use. */
    cobalt_test_set_root(root);

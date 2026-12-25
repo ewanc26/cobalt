@@ -49,8 +49,10 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
    /* Cobalt's own directory number, never the console's user ID. */
    if (cobalt_userdata_status() == COBALT_USERDATA_READY) {
       const bool held = cobalt_userdata_legacy_held();
-      ROW("Profile", held, "users/%d%s", cobalt_userdata_profile(),
-          held ? " - older sign-in held" : "");
+      const bool back = cobalt_userdata_legacy_may_return();
+      ROW("Profile", held || back, "users/%d%s", cobalt_userdata_profile(),
+          back ? " - older sign-in may return"
+               : held ? " - older sign-in held" : "");
    } else {
       ROW("Profile", true, "%s - nothing personal is saved",
           cobalt_userdata_status() == COBALT_USERDATA_NO_STORAGE

@@ -86,6 +86,10 @@ void cobalt_userdata_supersede_legacy(void);
 bool cobalt_userdata_legacy_held(void);
 void cobalt_userdata_refresh_held(void);
 
+/* An older sign-in that should not come back by itself could not be marked, so
+ * it may be adopted again. */
+bool cobalt_userdata_legacy_may_return(void);
+
 /* This user's device.key is the only one that opens an older session still
  * waiting to move, so clearing this user's sign-in must keep it. */
 bool cobalt_userdata_key_seals_legacy(void);

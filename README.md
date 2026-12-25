@@ -256,6 +256,13 @@ Removing those marks also brings back an older sign-in that you have since
 replaced or signed out of, if it is still on the card. Leave
 `legacy-signin-over` where it is.
 
+The record of who takes the older files over also notes what the older sign-in
+files held. If one has been written since, for example by someone using an
+earlier version before the take-over finished, Cobalt cannot tell whose it is: it
+neither uses nor wipes it. If you are sure the files are yours, sign out, turn
+the console off, delete `legacy-claim` along with the marks above, then start
+Cobalt as the user they belong to.
+
 If signing out says a sign-in could not be erased, turn the console off and
 delete `session.dat`, `session.dat.tmp` and `device.key` from
 `sd:/wiiu/apps/cobalt/users/<n>/`, where `<n>` is the number on the Profile row in
