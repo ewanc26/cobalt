@@ -5685,6 +5685,17 @@ test_userdata_rewritten_after_claim(const char *root)
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
    CHECK(reads_as(dir, "queue.dat", "their queued posts"));
    CHECK(!have_file(dir, "users/0/queue.dat"));
+   CHECK(!have_file(dir, "users/legacy-done"));
+
+   /* A key left after a rewritten sign-in went is not wiped either. */
+   half_taken(root, "rewritten-key", "device.key", dir, sizeof(dir));
+   put_file(dir, "session.dat", "another user's session");
+   put_file(dir, "device.key", "their key");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   snprintf(path, sizeof(path), "%s/session.dat", dir);
+   CHECK(remove(path) == 0);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(reads_as(dir, "device.key", "their key"));
 
    /* A claim with no record stays held on every start, with no sign-in too. */
    fresh_userdata_root(root, "unprinted-queue", dir, sizeof(dir));
