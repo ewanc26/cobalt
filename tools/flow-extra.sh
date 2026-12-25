@@ -18,7 +18,7 @@ fi
 
 # "(reason)", or the dash form AGENTS.md gives and the shared changelog check
 # reads, so that one line satisfies both.
-opt_out='^Changelog: none (\(.+\)|(—|--|-)[[:space:]]*[^[:space:]-])'
+opt_out='^Changelog:[[:space:]]*none[[:space:]]*(\(.+\)|(—|--|-)([[:space:]]+[^[:space:]]|[^[:space:]-]))'
 if ! grep -qx 'CHANGELOG.md' <<<"$changed" && ! grep -Eqi "$opt_out" <<<"$PR_BODY"; then
     echo "flow-extra: code changed but CHANGELOG.md did not; add a line under [Unreleased] or put 'Changelog: none — reason' in the description" >&2
     fails=$((fails + 1))

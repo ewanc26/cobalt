@@ -29,6 +29,8 @@ for dash in '—' '--' '-'; do
     expect pass "changelog opt-out with $dash" "$code" "Changelog: none $dash internal"$'\n'"Docs: none (internal)"
 done
 expect pass "dash form with CRLF line ends" "$code" $'Changelog: none — internal\r\nDocs: none (internal)\r'
+expect pass "no spaces round the dash" "$code" $'Changelog: none—internal\nDocs: none (internal)'
+expect pass "a reason that starts with a dash" "$code" $'Changelog: none — -Werror only\nDocs: none (internal)'
 expect fail "a dash without a reason" "$code" $'Changelog: none —\r\nDocs: none (internal)'
 expect fail "two dashes without a reason" "$code" $'Changelog: none --\nDocs: none (internal)'
 expect fail "a reason without a dash or brackets" "$code" $'Changelog: none internal\nDocs: none (internal)'
