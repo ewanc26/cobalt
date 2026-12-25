@@ -24,6 +24,8 @@
  * data directory after this was written by an older build, and is left alone. */
 #define SIGNIN_OVER_MARK USERS_DIR "/legacy-signin-over"
 #define REFUSED_MARK "legacy-refused"
+/* The older files were seen to have changed since they were claimed. */
+#define CHANGED_MARK USERS_DIR "/legacy-changed"
 
 #define OWNER_TAG "cobalt-owner 1"
 /* A claim also records what the older session files held. One made without
@@ -663,7 +665,15 @@ adopt_older_files(uint32_t user_id, int profile)
    }
    /* Written since it was claimed, or unreadable: someone else may have been
     * using an older build, so nothing is moved, drafts and queue included. */
-   const bool changed = over == 0 && same != 1;
+   /* Remembered, because removing the rewritten sign-in would otherwise make
+    * what was saved beside it look like this user's. */
+   char mark[COBALT_PATH_MAX];
+   const bool marked = !cobalt_data_path(mark, sizeof(mark), CHANGED_MARK) ||
+                       !absent(mark);
+   if (same == 0 && !marked && !make_mark(mark)) {
+      COBALT_LOGW("userdata: could not record that the older files have changed");
+   }
+   const bool changed = marked || same != 1;
    const bool no_signin = over != 0 || replaced || refused();
    bool all = true;
    for (size_t i = 0; i < PERSONAL_COUNT; i++) {
@@ -679,7 +689,7 @@ adopt_older_files(uint32_t user_id, int profile)
       }
       all = move_file(PERSONAL_FILES[i], profile) && all;
    }
-   if (over == 0 && !signin_waiting()) {
+   if (over == 0 && !changed && !signin_waiting()) {
       cobalt_userdata_close_legacy_signin();
    }
    if (all) {
