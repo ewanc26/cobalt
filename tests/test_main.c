@@ -323,6 +323,108 @@ static long slurp(const char *dir, const char *rel, char *out);
 static void spill(const char *dir, const char *rel, const char *bytes, long n);
 
 /* An erase cut short leaves a key of zeros, which anyone could use. */
+/* Fails the fsync() numbered `fsync_fails_from` and, unless only that one, every
+ * later one. */
+static int rename_fails(const char *from, const char *to);
+
+static int fsync_calls;
+static int fsync_fails_from;
+static bool fsync_fails_once;
+
+static int
+failing_fsync(int fd)
+{
+   (void) fd;
+   fsync_calls++;
+   const bool fail = fsync_fails_once ? fsync_calls == fsync_fails_from
+                                      : fsync_calls >= fsync_fails_from;
+   return fail ? -1 : 0;
+}
+
+static void
+fail_fsync(int from, bool once)
+{
+   fsync_calls = 0;
+   fsync_fails_from = from;
+   fsync_fails_once = once;
+   cobalt_session_store_set_fsync_for_test(failing_fsync);
+}
+
+static void
+test_session_store_unflushed_reseal(const char *root)
+{
+   begin("a reseal gives up if the card will not take the new copy");
+
+   char dir[512];
+   char key_path[600];
+   char session_path[600];
+   char tmp_path[600];
+   snprintf(dir, sizeof(dir), "%s/users/0", root);
+   snprintf(key_path, sizeof(key_path), "%s/device.key", dir);
+   snprintf(session_path, sizeof(session_path), "%s/session.dat", dir);
+   snprintf(tmp_path, sizeof(tmp_path), "%s/session.dat.tmp", dir);
+   static const char ZEROS[32];
+   static char now[SLURP_MAX];
+   cobalt_stored_session written;
+   static cobalt_stored_session read;
+   fill_session(&written);
+
+   /* The first flush is the new key's, the second the new copy's. The third
+    * set-up has the key already, so the only flush is the copy's. */
+   for (int failing = 0; failing < 3; failing++) {
+      CHECK(cobalt_session_store_clear());
+      spill(dir, "device.key", failing == 2 ? "another key, thirty-two bytes ok" : ZEROS,
+            32);
+      spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+      fail_fsync(failing == 1 ? 2 : 1, true);
+      CHECK(!cobalt_session_store_reseal());
+      cobalt_session_store_set_fsync_for_test(NULL);
+      CHECK(slurp(dir, "session.dat", now) == (long) sizeof(SEALED) &&
+            memcmp(now, SEALED, sizeof(SEALED)) == 0);
+      CHECK(access(tmp_path, F_OK) != 0);
+      CHECK(access(key_path, F_OK) == 0);
+      /* A key that never reached the card is not kept to seal under. */
+      if (failing == 0) {
+         CHECK(slurp(dir, "device.key", now) != 32);
+      }
+      CHECK(cobalt_session_store_load(&read));
+      CHECK(strcmp(read.refresh_jwt, written.refresh_jwt) == 0);
+      CHECK(cobalt_session_store_reseal());
+      CHECK(cobalt_session_store_zeros_open(session_path) == 0);
+      CHECK(cobalt_session_store_load(&read));
+   }
+
+   /* A card that will not rename, nor flush the copy written instead: the
+    * flushed temporary file stays. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   cobalt_session_store_set_rename_for_test(rename_fails);
+   fail_fsync(4, false); /* key, copy, the shred of the old one, then this */
+   CHECK(!cobalt_session_store_reseal());
+   CHECK(fsync_calls == 4);
+   CHECK(access(tmp_path, F_OK) == 0);
+   cobalt_session_store_set_fsync_for_test(NULL);
+   cobalt_session_store_set_rename_for_test(NULL);
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(strcmp(read.refresh_jwt, written.refresh_jwt) == 0);
+
+   /* A save keeps refreshed tokens whatever fsync() says. */
+   for (int zeroed = 0; zeroed < 2; zeroed++) {
+      CHECK(cobalt_session_store_clear());
+      if (zeroed) {
+         spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+         spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+      }
+      fail_fsync(1, false);
+      CHECK(cobalt_session_store_save(&written));
+      cobalt_session_store_set_fsync_for_test(NULL);
+      CHECK(cobalt_session_store_load(&read));
+      CHECK(cobalt_session_store_zeros_open(session_path) == 0);
+   }
+   CHECK(cobalt_session_store_clear());
+}
+
 static void
 test_session_store_zeroed_key(const char *root)
 {
@@ -6645,6 +6747,7 @@ main(int argc, char **argv)
    test_rng();
    test_session_store_roundtrip(root);
    test_session_store_zeroed_key(root);
+   test_session_store_unflushed_reseal(root);
    test_session_store_clear(root);
    test_session_store_rejects_damage(root);
    test_session_store_needs_entropy();
