@@ -25,6 +25,7 @@
 #                                 including any corporate/proxy MITM roots — do
 #                                 not ship a bundle built this way. The store is
 #                                 kept whole: trimming needs curl.se's labels.
+#   COBALT_CACERT_SYSTEM_STORE=path  With the above, copy this file and no other.
 #
 set -eu
 
@@ -40,8 +41,8 @@ MIN_CHECK_CERTS=20
 
 # How old a checked bundle may be before a caller refuses it. The Mozilla set
 # expires, and a stale trust store fails on a console the same way a network
-# outage does (AGENTS.md §13), so tools/publish.sh refuses to release with one
-# older than this and re-fetches first.
+# outage does (AGENTS.md §13). tools/publish.sh always fetches before a release
+# and runs --check, with this age limit, on the bundle after building.
 MAX_CA_AGE_DAYS="${MAX_CA_AGE_DAYS:-30}"
 
 # `tools/fetch_cacert.sh --check [path]` validates an existing bundle without
@@ -74,9 +75,14 @@ trap cleanup EXIT INT TERM
 mkdir -p "$(dirname "$OUT")"
 
 fetch_system() {
-   # COBALT_CACERT_SYSTEM_STORE names a store elsewhere.
+   # A named store is the only one tried: falling back would bundle roots the
+   # caller did not choose.
+   if [ -n "${COBALT_CACERT_SYSTEM_STORE:-}" ]; then
+      echo "fetch_cacert: copying $COBALT_CACERT_SYSTEM_STORE" >&2
+      cat "$COBALT_CACERT_SYSTEM_STORE" > "$TMP"
+      return
+   fi
    for candidate in \
-      "${COBALT_CACERT_SYSTEM_STORE:-}" \
       /etc/ssl/certs/ca-certificates.crt \
       /etc/pki/tls/certs/ca-bundle.crt \
       /etc/ssl/cert.pem \

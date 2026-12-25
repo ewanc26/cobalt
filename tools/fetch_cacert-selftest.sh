@@ -86,7 +86,7 @@ check "and listing nothing as missing" not grep -q "not in the source" "$tmp/log
 # Makefile to load, so an empty rules file stands in for it.
 mkdir -p "$tmp/dkp/wut/share" && : > "$tmp/dkp/wut/share/wut_rules"
 make_cacert() { # source
-    SRC_PEM=$1 PATH="$tmp:$PATH" make -C "$here/.." cacert \
+    SRC_PEM=$1 PATH="$tmp:$PATH" COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=0 make -C "$here/.." cacert \
         DEVKITPRO="$tmp/dkp" DEVKITPPC="$tmp/dkp" CACERT="$tmp/out.pem" > "$tmp/log" 2>&1
 }
 
@@ -108,5 +108,8 @@ system_store() {
 }
 check "a system store is accepted" system_store "$tmp/system.pem"
 check "and kept whole" cmp -s "$tmp/out.pem" "$tmp/system.pem"
+echo "previous bundle" > "$tmp/out.pem"
+check "a named store that is not there is an error" not system_store "$tmp/typo.pem"
+check "and no other store takes its place" grep -qx "previous bundle" "$tmp/out.pem"
 
 [ "$bad" -eq 0 ] && echo "all fetch_cacert selftests passed" || exit 1
