@@ -541,6 +541,14 @@ signin_unchanged(void)
    return 1;
 }
 
+/* Seen to have changed, or the card will not say. */
+static bool
+changed_marked(void)
+{
+   char path[COBALT_PATH_MAX];
+   return !cobalt_data_path(path, sizeof(path), CHANGED_MARK) || !absent(path);
+}
+
 static bool
 quarantined(void)
 {
@@ -668,9 +676,9 @@ adopt_older_files(uint32_t user_id, int profile)
    /* Remembered, because removing the rewritten sign-in would otherwise make
     * what was saved beside it look like this user's. */
    char mark[COBALT_PATH_MAX];
-   const bool marked = !cobalt_data_path(mark, sizeof(mark), CHANGED_MARK) ||
-                       !absent(mark);
-   if (same == 0 && !marked && !make_mark(mark)) {
+   const bool marked = changed_marked();
+   if (same == 0 && !marked &&
+       cobalt_data_path(mark, sizeof(mark), CHANGED_MARK) && !make_mark(mark)) {
       COBALT_LOGW("userdata: could not record that the older files have changed");
    }
    const bool changed = marked || same != 1;
@@ -680,7 +688,7 @@ adopt_older_files(uint32_t user_id, int profile)
       if (changed || (no_signin && is_signin(PERSONAL_FILES[i]))) {
          char from[COBALT_PATH_MAX];
          /* Once it is over, what is there is not this take-over's business. */
-         if (over != 1 &&
+         if ((changed || over != 1) &&
              (!cobalt_data_path(from, sizeof(from), PERSONAL_FILES[i]) ||
               !absent(from))) {
             all = false;
@@ -740,7 +748,7 @@ cobalt_userdata_legacy_sign_out(void)
          return COBALT_LEGACY_LEAVE;
       }
       if (done == 0) {
-         const int same = signin_unchanged();
+         const int same = changed_marked() ? 0 : signin_unchanged();
          if (same != 1) {
             /* Written since it was claimed, or unreadable: never wiped. */
             const bool marked = refuse_mine();
