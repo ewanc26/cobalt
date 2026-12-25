@@ -1033,12 +1033,25 @@ adopt_older_files(uint32_t user_id, int profile)
    char claim[COBALT_PATH_MAX];
    char done[COBALT_PATH_MAX];
    if (!cobalt_data_path(claim, sizeof(claim), CLAIM_FILE) ||
-       !cobalt_data_path(done, sizeof(done), DONE_FILE) ||
-       mark_state(DONE_FILE) != 0) {
+       !cobalt_data_path(done, sizeof(done), DONE_FILE)) {
+      return;
+   }
+   const int finished = mark_state(DONE_FILE);
+   if (finished == 1) {
       return;
    }
 
    uint32_t claimant = 0;
+   if (finished < 0) {
+      /* It cannot be told whether there is anything to take over. A claim
+       * already keeps everyone else out; without one, nobody later is named. */
+      if (read_claim(&claimant) != ID_FILE_OK) {
+         COBALT_LOGW("userdata: the card will not say whether the older files "
+                     "were taken over");
+         claim_failed();
+      }
+      return;
+   }
    switch (read_claim(&claimant)) {
       case ID_FILE_ABSENT:
          /* After a failure nobody new is named owner: it cannot be known. */
