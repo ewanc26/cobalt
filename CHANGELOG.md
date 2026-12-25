@@ -55,7 +55,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Changed
 
-- The build now names any wanted root certificate that is no longer in Mozilla's set, instead of leaving it out silently. The README says what TLS Cobalt uses, and that it has no post-quantum key exchange. ([#332](https://github.com/ewanc26/cobalt/issues/332))
+- Fetching the certificate bundle now names any wanted root that is no longer in Mozilla's set, instead of leaving it out silently, and refuses a source cut off part-way. The README says what TLS Cobalt uses, and that it has no post-quantum key exchange. ([#332](https://github.com/ewanc26/cobalt/issues/332))
 - The Wolfram pin moves from v0.50.1 to v0.57.0, the newest Wolfram release, in CI, the release check and the flow check. ([#327](https://github.com/ewanc26/cobalt/issues/327))
 
 - Diagnostics lists each item with its label in a column of its own, and only the part that is wrong turns red. ([#326](https://github.com/ewanc26/cobalt/pull/326))
