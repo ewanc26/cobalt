@@ -324,7 +324,7 @@ people apart.
 
 Signing out overwrites your session and key before removing them. The key
 stays only if an older sign-in still waiting on the card may need it, and Cobalt
-then says that something is held. It does so even if the session cannot be read or all eight `kept-` folders
+then says that something is held. It erases the session even if the session cannot be read or all eight `kept-` folders
 are full: a sign-out that kept it would not be one. Folders kept earlier are left
 alone.
 
