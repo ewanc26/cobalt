@@ -6156,6 +6156,23 @@ test_userdata_leaves_wiped(const char *root)
    CHECK(have_file(dir, "session.dat.tmp"));
    CHECK(!have_file(dir, "users/0/session.dat.tmp"));
    CHECK(signed_in_as("older.test"));
+
+   /* Nor is it an older sign-in that a newer one replaces, or one held. */
+   fresh_userdata_root(root, "wiped-own", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   spill(dir, "session.dat", zeros, sizeof(zeros));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   sign_in("fresh.test");
+   cobalt_userdata_supersede_legacy();
+   CHECK(!cobalt_userdata_legacy_held());
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_userdata_legacy_held());
+   char mark[1024];
+   struct stat st;
+   snprintf(mark, sizeof(mark), "%s/users/0/legacy-refused", dir);
+   CHECK(stat(mark, &st) != 0);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
+   CHECK(!have_file(dir, "session.dat"));
 }
 
 static void
