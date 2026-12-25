@@ -813,8 +813,7 @@ cobalt_userdata_key_seals_legacy(void)
    char path[COBALT_PATH_MAX];
    uint32_t claimant = 0;
    if (s_state != COBALT_USERDATA_READY || done_state() == 1 ||
-       (read_claim(&claimant) == ID_FILE_OK && claimant != s_user) ||
-       !cobalt_data_path(path, sizeof(path), KEY_FILE) || !absent(path)) {
+       (read_claim(&claimant) == ID_FILE_OK && claimant != s_user)) {
       return false;
    }
    return (cobalt_data_path(path, sizeof(path), SESSION_FILE) && !absent(path)) ||
