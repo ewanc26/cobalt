@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- A changed older file is no longer moved in when the SD card will not say whether you already have your own. ([#366](https://github.com/ewanc26/cobalt/pull/366))
+
 - Earlier drafts, queued posts, settings and post language written since the take-over was recorded are now left on the card instead of moving to you. ([#365](https://github.com/ewanc26/cobalt/pull/365))
 
 - Diagnostics now shows `older files held` when earlier drafts, a queue or settings are being held back and no held sign-in is reported. ([#364](https://github.com/ewanc26/cobalt/pull/364))
