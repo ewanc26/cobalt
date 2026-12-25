@@ -359,6 +359,24 @@ kept_path(char *out, size_t out_size, int k, const char *name)
    return profile_path(out, out_size, s_profile, rel);
 }
 
+/* By rename, which works on a file that cannot be read and leaves no second
+ * copy; failing that by copying, for a card that will not rename. */
+static bool
+move_aside(const char *from, const char *to)
+{
+   int (*move)(const char *, const char *) = s_rename ? s_rename : rename;
+   if (move(from, to) == 0) {
+      return true;
+   }
+   if (copy_file(from, to) && remove(from) == 0) {
+      return true;
+   }
+   if (exists(from)) {
+      (void) remove(to); /* the original is still there */
+   }
+   return false;
+}
+
 bool
 cobalt_userdata_keep_aside(const char *const *names, size_t count,
                            const char *copy_only)
@@ -388,37 +406,42 @@ cobalt_userdata_keep_aside(const char *const *names, size_t count,
       COBALT_LOGW("userdata: nowhere to keep files aside in profile %d", s_profile);
       return false;
    }
-   /* Everything is copied before anything is taken away, so that a failure or a
-    * power cut never parts a session from its key. */
-   const size_t total = count + (copy_only ? 1 : 0);
+
    bool ok = true;
-   for (size_t i = 0; ok && i < total; i++) {
-      const char *name = i < count ? names[i] : copy_only;
-      ok = profile_path(from, sizeof(from), s_profile, name) &&
-           kept_path(to, sizeof(to), k, name) &&
+   if (copy_only) {
+      ok = profile_path(from, sizeof(from), s_profile, copy_only) &&
+           kept_path(to, sizeof(to), k, copy_only) &&
            (absent(from) || copy_file(from, to));
    }
-   if (!ok) {
-      /* Only the copies just made: the originals are all still there. */
-      for (size_t i = 0; i < total; i++) {
-         if (kept_path(to, sizeof(to), k, i < count ? names[i] : copy_only)) {
-            (void) remove(to);
-         }
-      }
-      if (kept_path(to, sizeof(to), k, NULL)) {
-         (void) rmdir(to);
-      }
-      COBALT_LOGW("userdata: could not keep files aside in profile %d", s_profile);
-      return false;
-   }
-   for (size_t i = 0; i < count; i++) {
-      if (!profile_path(from, sizeof(from), s_profile, names[i]) ||
-          (!absent(from) && remove(from) != 0)) {
-         ok = false;
+   size_t moved = 0;
+   for (; ok && moved < count; moved++) {
+      ok = profile_path(from, sizeof(from), s_profile, names[moved]) &&
+           kept_path(to, sizeof(to), k, names[moved]) &&
+           (absent(from) || move_aside(from, to));
+      if (!ok) {
+         break;
       }
    }
-   COBALT_LOGW("userdata: kept files aside in profile %d, folder %d", s_profile, k);
-   return ok;
+   if (ok) {
+      COBALT_LOGW("userdata: kept files aside in profile %d, folder %d", s_profile, k);
+      return true;
+   }
+   /* Put back what had moved. The copy goes only while its original stands. */
+   while (moved-- > 0) {
+      if (profile_path(from, sizeof(from), s_profile, names[moved]) &&
+          kept_path(to, sizeof(to), k, names[moved]) && !absent(to)) {
+         (void) move_aside(to, from);
+      }
+   }
+   if (copy_only && profile_path(from, sizeof(from), s_profile, copy_only) &&
+       exists(from) && kept_path(to, sizeof(to), k, copy_only)) {
+      (void) remove(to);
+   }
+   if (kept_path(to, sizeof(to), k, NULL)) {
+      (void) rmdir(to); /* stays if anything could not be put back */
+   }
+   COBALT_LOGW("userdata: could not keep files aside in profile %d", s_profile);
+   return false;
 }
 
 bool
