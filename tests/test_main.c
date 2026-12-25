@@ -5651,6 +5651,18 @@ test_userdata_rewritten_after_claim(const char *root)
       cobalt_userdata_set_marks_fail_for_test(false);
    }
 
+   /* Nothing else of theirs moves either: a queue would post as the claimant. */
+   half_taken(root, "rewritten-queue", "device.key", dir, sizeof(dir));
+   put_file(dir, "session.dat", "another user's session");
+   put_file(dir, "queue.dat", "their queued posts");
+   put_file(dir, "drafts.dat", "their drafts");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(reads_as(dir, "queue.dat", "their queued posts"));
+   CHECK(reads_as(dir, "drafts.dat", "their drafts"));
+   CHECK(!have_file(dir, "users/0/queue.dat"));
+   CHECK(!have_file(dir, "users/0/drafts.dat"));
+   CHECK(!have_file(dir, "users/legacy-done"));
+
    /* Rewritten between start-up and signing out. */
    half_taken(root, "rewritten-later", "device.key", dir, sizeof(dir));
    put_file(dir, "session.dat", "another user's session");
