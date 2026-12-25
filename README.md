@@ -255,7 +255,9 @@ on screen may say that they are held.
 
 #### Getting held files back
 
-Do this only if you are sure the files are yours.
+Do this only if you are sure the files are yours. Before changing anything, turn
+the console off and copy the whole `sd:/wiiu/apps/cobalt/` folder somewhere off
+the card.
 
 1. Note `<n>`, the number on the Profile row in Diagnostics, then turn the
    console off. Do not sign out in Cobalt first: that can erase the older sign-in
@@ -268,6 +270,11 @@ Do this only if you are sure the files are yours.
    `legacy-changed` folder, the `legacy-quarantine` folder, the
    `<n>/legacy-refused` folder, and `legacy-claim`.
 4. Start Cobalt as the user the files belong to.
+
+If Cobalt then says the saved session could not be read, the `device.key` in
+`sd:/wiiu/apps/cobalt/` was not the one for that sign-in. Turn the console off,
+put your copy of the folder back, delete that `device.key` only (not the one in
+`users/<n>/`), and follow the steps again.
 
 To discard them instead, delete these from `sd:/wiiu/apps/cobalt/`, where they
 exist: `session.dat`, `session.dat.tmp`, `device.key`, `settings.dat`,

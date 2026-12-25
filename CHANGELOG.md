@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- A failed sign-in or a sign-out no longer erases the key that an earlier sign-in still waiting on the card needs.
+
 - Signing out now warns that an older sign-in may come back when the SD card cannot say whether it had changed and it could not be marked. ([#350](https://github.com/ewanc26/cobalt/pull/350))
 
 - The permission list for console OAuth, which is not offered yet, left out what a PDS needs to serve a custom feed. ([#338](https://github.com/ewanc26/cobalt/issues/338))
