@@ -23,7 +23,8 @@
 #                                 instead of downloading. Useful offline, but
 #                                 note it inherits whatever that machine trusts,
 #                                 including any corporate/proxy MITM roots — do
-#                                 not ship a bundle built this way.
+#                                 not ship a bundle built this way. The store is
+#                                 kept whole: trimming needs curl.se's labels.
 #
 set -eu
 
@@ -73,7 +74,9 @@ trap cleanup EXIT INT TERM
 mkdir -p "$(dirname "$OUT")"
 
 fetch_system() {
+   # COBALT_CACERT_SYSTEM_STORE names a store elsewhere.
    for candidate in \
+      "${COBALT_CACERT_SYSTEM_STORE:-}" \
       /etc/ssl/certs/ca-certificates.crt \
       /etc/pki/tls/certs/ca-bundle.crt \
       /etc/ssl/cert.pem \
@@ -131,7 +134,7 @@ MISSING=""
 # Let's Encrypt, DigiCert, Amazon, Google, GlobalSign, Sectigo, Cloudflare's and
 # the other common issuers; COBALT_CACERT_FULL=1 keeps the complete set for a
 # PDS on something exotic.
-if [ "${COBALT_CACERT_FULL:-0}" != "1" ]; then
+if [ "${COBALT_CACERT_FULL:-0}" != "1" ] && [ "${COBALT_CACERT_SOURCE:-remote}" != "system" ]; then
    FILTERED="${TMP}.f"
    MISSING="${TMP}.m"
    awk -v missing="$MISSING" '

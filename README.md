@@ -417,20 +417,19 @@ Mozilla trust set changes:
 make cacert
 ```
 
+If the download fails or what arrives is refused, `make cacert` fails and the
+bundle you had is left as it was.
+
 By default the build keeps only the roots listed in
 [`tools/fetch_cacert.sh`](tools/fetch_cacert.sh), because parsing the whole set
 on every connection is slow on a Wii U. A listed root that Mozilla has dropped
 is left out, and the script names it when it fetches the set.
 
 For a server whose certificates come from somewhere else, keep Mozilla's whole
-set. A bundle already fetched is reused, so fetch it again and then rebuild.
-Set the variable on both commands: if the first cannot fetch, the second tries
-again.
+set. A bundle already fetched is reused, so fetch it again and then rebuild:
 
 ```sh
-make clean
-COBALT_CACERT_FULL=1 make cacert
-COBALT_CACERT_FULL=1 make
+make clean && COBALT_CACERT_FULL=1 make cacert && make
 ```
 
 HTTPS goes over TLS 1.2, using devkitPro's curl and mbedTLS (2.28.8 when last
