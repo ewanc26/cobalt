@@ -382,14 +382,20 @@ fields_fit(const cobalt_stored_session *s)
           (s->did[0] && s->issuer[0] && s->session_json[0]);
 }
 
-/* Decode one file. `out` is zeroed first and left zeroed on failure. */
+/* Decode one file, under the device key or under a key of zeros. `out` is
+ * zeroed first and left zeroed on failure. `unread`, if given, is set when the
+ * card would not give the file up, so nothing is known about it. */
 static bool
-read_session_file(const char *path, cobalt_stored_session *out)
+read_session_file(const char *path, cobalt_stored_session *out, bool zeros,
+                  bool *unread)
 {
    memset(out, 0, sizeof(*out));
 
    FILE *f = fopen(path, "rb");
    if (!f) {
+      if (unread) {
+         *unread = errno != ENOENT;
+      }
       return false; /* No stored session is the normal first-run case. */
    }
 
@@ -399,6 +405,9 @@ read_session_file(const char *path, cobalt_stored_session *out)
    size_t payload_len = 0;
 
    if (fread(header, 1, sizeof(header), f) != sizeof(header)) {
+      if (unread) {
+         *unread = ferror(f) != 0;
+      }
       COBALT_LOGW("session store: %s is truncated", path);
       fclose(f);
       goto done;
@@ -419,6 +428,13 @@ read_session_file(const char *path, cobalt_stored_session *out)
    }
 
    payload_len = fread(payload, 1, sizeof(payload), f);
+   if (ferror(f)) {
+      if (unread) {
+         *unread = true;
+      }
+      fclose(f);
+      goto done;
+   }
    fclose(f);
 
    if (payload_len < 8) {
@@ -426,8 +442,8 @@ read_session_file(const char *path, cobalt_stored_session *out)
       goto done;
    }
 
-   unsigned char key[DEVICE_KEY_SIZE];
-   if (!device_key(key, false)) {
+   unsigned char key[DEVICE_KEY_SIZE] = { 0 };
+   if (!zeros && !device_key(key, false)) {
       goto done;
    }
 
@@ -442,8 +458,10 @@ read_session_file(const char *path, cobalt_stored_session *out)
       /* Either the file is corrupt or device.key is not the one it was written
        * under — from here the two are indistinguishable, and the remedy is the
        * same either way. */
-      COBALT_LOGW("session store: %s did not decode — signing in again is needed",
-                  path);
+      if (!zeros) {
+         COBALT_LOGW("session store: %s did not decode — signing in again is "
+                     "needed", path);
+      }
       memset(out, 0, sizeof(*out));
       goto done;
    }
@@ -519,7 +537,7 @@ recover_interrupted_swap(void)
    fclose(f);
 
    static cobalt_stored_session probe;
-   const bool complete = read_session_file(tmp, &probe);
+   const bool complete = read_session_file(tmp, &probe, false, NULL);
    wipe(&probe, sizeof(probe));
    return !complete || swap_in(tmp, path);
 }
@@ -553,6 +571,16 @@ keep_unreadable(bool keep_key)
 }
 
 /* --- public API --- */
+
+int
+cobalt_session_store_zeros_open(const char *path)
+{
+   static cobalt_stored_session probe;
+   bool unread = false;
+   const bool opens = read_session_file(path, &probe, true, &unread);
+   wipe(&probe, sizeof(probe));
+   return opens ? 1 : unread ? -1 : 0;
+}
 
 bool
 cobalt_session_store_save(const cobalt_stored_session *session)
@@ -670,7 +698,7 @@ cobalt_session_store_load(cobalt_stored_session *out)
    }
    /* A complete temporary file that could not be swapped in is still the newer
     * of the two, whatever is left in session.dat. */
-   const bool ok = read_session_file(tmp, out) || read_session_file(path, out);
+   const bool ok = read_session_file(tmp, out, false, NULL) || read_session_file(path, out, false, NULL);
    if (ok) {
       COBALT_LOGI("session store: loaded credentials for %s", out->handle);
    }

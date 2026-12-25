@@ -102,6 +102,9 @@ bool cobalt_session_store_save(const cobalt_stored_session *session);
  * decrypt cleanly under the current device key.
  */
 bool cobalt_session_store_load(cobalt_stored_session *out);
+/* Whether the file at `path` was sealed under a key of zeros, which is what a
+ * cut-short erase leaves behind: 1 yes, 0 no, -1 the card would not say. */
+int cobalt_session_store_zeros_open(const char *path);
 
 /* Test seam: replace rename() in the swap. NULL restores it. */
 void cobalt_session_store_set_rename_for_test(int (*fn)(const char *, const char *));

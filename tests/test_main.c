@@ -291,6 +291,31 @@ fill_session(cobalt_stored_session *s)
             "eyJhbGciOiJIUzI1NiJ9.REFRESHTOKENPAYLOAD.othersignature");
 }
 
+/* A session sealed under a key of zeros, as an earlier build could write it
+ * (made with fill_session()). */
+static const unsigned char SEALED[] = {
+   0x43, 0x4f, 0x42, 0x41, 0x4c, 0x54, 0x53, 0x4e, 0x01, 0x00, 0x00, 0x00,
+   0x00, 0x00, 0x00, 0x00, 0xd8, 0xf1, 0xc8, 0x1f, 0x77, 0x4e, 0xe0, 0xfe,
+   0x54, 0xd2, 0x24, 0x19, 0xc3, 0x90, 0x1b, 0xb0, 0xe1, 0x27, 0x76, 0xc5,
+   0x86, 0x69, 0x54, 0x36, 0xd5, 0xfa, 0x4a, 0x54, 0x0f, 0xc6, 0xbb, 0xed,
+   0x73, 0x34, 0x64, 0x86, 0x6e, 0x05, 0x05, 0xa9, 0x6a, 0x6e, 0x34, 0xf4,
+   0xc9, 0x8c, 0x20, 0x24, 0xfb, 0x4e, 0x65, 0x86, 0xce, 0x94, 0x62, 0x3f,
+   0x6e, 0x28, 0x2a, 0x0e, 0x93, 0x11, 0xea, 0x65, 0x51, 0x09, 0x35, 0x00,
+   0x7b, 0x53, 0x3c, 0xe7, 0x6a, 0x87, 0x4b, 0xbe, 0x46, 0x76, 0xd2, 0x72,
+   0x32, 0x7c, 0xfc, 0x55, 0xae, 0xcf, 0x09, 0xca, 0x39, 0x11, 0xf2, 0x38,
+   0xa6, 0xe1, 0x94, 0x23, 0xa6, 0x0e, 0x59, 0xc7, 0x92, 0xc0, 0x4c, 0x8f,
+   0x87, 0x19, 0x40, 0x3c, 0x33, 0xda, 0xc3, 0x81, 0x9b, 0xcf, 0x33, 0x0b,
+   0x40, 0x47, 0xbe, 0x1d, 0x58, 0x3f, 0x17, 0x90, 0x08, 0xa0, 0x7a, 0xd9,
+   0x2f, 0x01, 0xd3, 0xbe, 0x6b, 0xd0, 0xc1, 0x51, 0xba, 0x0c, 0x58, 0xfc,
+   0x91, 0xc8, 0xf8, 0x40, 0xb3, 0x73, 0x0c, 0xbc, 0x8e, 0x40, 0x0e, 0xc4,
+   0xbf, 0x03, 0xba, 0x4f, 0xaa, 0x35, 0x43, 0x25, 0x8e, 0xa5, 0x9e, 0x2e,
+   0x4e, 0x23, 0x25, 0xed, 0x62, 0xba, 0x05, 0x3f, 0x89, 0xcd, 0x02, 0x26,
+   0xd4, 0x76, 0xd1, 0xc7, 0x20, 0xfd, 0xf0, 0xd9, 0xfe, 0x32, 0xc0, 0x65,
+   0x49, 0xf1, 0x06, 0x4c, 0x04, 0xca, 0x0f, 0x12, 0x20, 0xd1, 0x23, 0xe9,
+   0x68, 0x96, 0xbf, 0xbb, 0x83, 0xcf, 0x64, 0x5a, 0xbd, 0x6d, 0xca, 0x2b,
+   0x70, 0x9e, 0x4e, 0xc1, 0xa1, 0xc5, 0xdb, 0x4f
+};
+
 /* An erase cut short leaves a key of zeros, which anyone could use. */
 static void
 test_session_store_zeroed_key(const char *root)
@@ -323,31 +348,9 @@ test_session_store_zeroed_key(const char *root)
    CHECK(cobalt_session_store_load(&read));
    CHECK(strcmp(read.did, written.did) == 0);
 
-   /* A session already sealed under zeros, as an earlier build could write it
-    * (made with fill_session()). Its key is left while it is there: replacing
-    * it ahead of the file would lose the sign-in to a failed save. */
-   static const unsigned char SEALED[] = {
-      0x43, 0x4f, 0x42, 0x41, 0x4c, 0x54, 0x53, 0x4e, 0x01, 0x00, 0x00, 0x00,
-      0x00, 0x00, 0x00, 0x00, 0xd8, 0xf1, 0xc8, 0x1f, 0x77, 0x4e, 0xe0, 0xfe,
-      0x54, 0xd2, 0x24, 0x19, 0xc3, 0x90, 0x1b, 0xb0, 0xe1, 0x27, 0x76, 0xc5,
-      0x86, 0x69, 0x54, 0x36, 0xd5, 0xfa, 0x4a, 0x54, 0x0f, 0xc6, 0xbb, 0xed,
-      0x73, 0x34, 0x64, 0x86, 0x6e, 0x05, 0x05, 0xa9, 0x6a, 0x6e, 0x34, 0xf4,
-      0xc9, 0x8c, 0x20, 0x24, 0xfb, 0x4e, 0x65, 0x86, 0xce, 0x94, 0x62, 0x3f,
-      0x6e, 0x28, 0x2a, 0x0e, 0x93, 0x11, 0xea, 0x65, 0x51, 0x09, 0x35, 0x00,
-      0x7b, 0x53, 0x3c, 0xe7, 0x6a, 0x87, 0x4b, 0xbe, 0x46, 0x76, 0xd2, 0x72,
-      0x32, 0x7c, 0xfc, 0x55, 0xae, 0xcf, 0x09, 0xca, 0x39, 0x11, 0xf2, 0x38,
-      0xa6, 0xe1, 0x94, 0x23, 0xa6, 0x0e, 0x59, 0xc7, 0x92, 0xc0, 0x4c, 0x8f,
-      0x87, 0x19, 0x40, 0x3c, 0x33, 0xda, 0xc3, 0x81, 0x9b, 0xcf, 0x33, 0x0b,
-      0x40, 0x47, 0xbe, 0x1d, 0x58, 0x3f, 0x17, 0x90, 0x08, 0xa0, 0x7a, 0xd9,
-      0x2f, 0x01, 0xd3, 0xbe, 0x6b, 0xd0, 0xc1, 0x51, 0xba, 0x0c, 0x58, 0xfc,
-      0x91, 0xc8, 0xf8, 0x40, 0xb3, 0x73, 0x0c, 0xbc, 0x8e, 0x40, 0x0e, 0xc4,
-      0xbf, 0x03, 0xba, 0x4f, 0xaa, 0x35, 0x43, 0x25, 0x8e, 0xa5, 0x9e, 0x2e,
-      0x4e, 0x23, 0x25, 0xed, 0x62, 0xba, 0x05, 0x3f, 0x89, 0xcd, 0x02, 0x26,
-      0xd4, 0x76, 0xd1, 0xc7, 0x20, 0xfd, 0xf0, 0xd9, 0xfe, 0x32, 0xc0, 0x65,
-      0x49, 0xf1, 0x06, 0x4c, 0x04, 0xca, 0x0f, 0x12, 0x20, 0xd1, 0x23, 0xe9,
-      0x68, 0x96, 0xbf, 0xbb, 0x83, 0xcf, 0x64, 0x5a, 0xbd, 0x6d, 0xca, 0x2b,
-      0x70, 0x9e, 0x4e, 0xc1, 0xa1, 0xc5, 0xdb, 0x4f
-   };
+   /* The key of a session already sealed under zeros is left while it is
+    * there: replacing it ahead of the file would lose the sign-in to a failed
+    * save. */
    char session_path[512];
    snprintf(session_path, sizeof(session_path), "%s/users/0/session.dat", root);
    f = fopen(session_path, "wb");
@@ -6357,10 +6360,125 @@ test_userdata_signout_erases_unreadable(const char *root)
    }
 }
 
+/* The older key is zeros and the user already has a key of their own. */
+static void
+test_userdata_zeroed_older_key(const char *root)
+{
+   begin("per-user storage: a zeroed older key does not displace a good one");
+   static const char ZEROS[32];
+   static const char OTHER[] = "another key, thirty-two bytes ok";
+   static char now[SLURP_MAX];
+   static char own[SLURP_MAX];
+   static char half[32];
+   char dir[512];
+   /* What opens the older session: the user's own key, nothing (finished or
+    * not), or the zeros. Last, a key only half zeroed is still a key. */
+   enum { OWN, NOTHING, UNFINISHED, THE_ZEROS, HALF, CASES };
+   static const char *const NAMES[CASES] = { "zeros-own", "zeros-neither",
+                                             "zeros-tmp", "zeros-open",
+                                             "zeros-half" };
+   memcpy(half + 16, OTHER, 16);
+   for (int kind = OWN; kind < CASES; kind++) {
+      fresh_userdata_root(root, NAMES[kind], dir, sizeof(dir));
+      make_older_signin(dir, "older.test");
+      const long own_size = slurp(dir, "device.key", own);
+      CHECK(own_size == 32);
+      spill(dir, "device.key", kind == HALF ? half : ZEROS, sizeof(ZEROS));
+      if (kind == THE_ZEROS) {
+         spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+      }
+      if (kind == UNFINISHED) {
+         char from[768];
+         char to[768];
+         snprintf(from, sizeof(from), "%s/session.dat", dir);
+         snprintf(to, sizeof(to), "%s/session.dat.tmp", dir);
+         CHECK(rename(from, to) == 0);
+      }
+      s_refuse_name = "device.key";
+      cobalt_userdata_set_rename_for_test(refusing_rename);
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      cobalt_userdata_set_rename_for_test(NULL);
+      if (kind == OWN) {
+         spill(dir, "users/0/device.key", own, own_size);
+      } else {
+         spill(dir, "users/0/device.key", OTHER, 32);
+      }
+      const char *saved = kind == UNFINISHED ? "users/0/session.dat.tmp"
+                                             : "users/0/session.dat";
+      for (int again = 0; again < 2; again++) {
+         CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+         CHECK(!have_file(dir, "device.key"));
+         CHECK(!have_file(dir, "session.dat"));
+         CHECK(!have_file(dir, "session.dat.tmp"));
+         CHECK(have_file(dir, saved));
+      }
+
+      if (kind == THE_ZEROS || kind == HALF) {
+         CHECK(reads_as(dir, "users/0/kept-0/device.key", OTHER));
+         CHECK(slurp(dir, "users/0/device.key", now) == 32);
+         CHECK(memcmp(now, kind == HALF ? half : ZEROS, 32) == 0);
+         if (kind == THE_ZEROS) {
+            CHECK(signed_in_as("someone.bsky.social"));
+         }
+         continue;
+      }
+      CHECK(!have_file(dir, "users/0/kept-0/device.key"));
+      CHECK(slurp(dir, "users/0/device.key", now) == 32);
+      CHECK(memcmp(now, kind == OWN ? own : OTHER, 32) == 0);
+      if (kind == OWN) {
+         CHECK(signed_in_as("older.test"));
+      } else {
+         /* The clear after a failed resume keeps both together. */
+         CHECK(!signed_in_as("older.test"));
+         CHECK(cobalt_session_store_clear());
+         CHECK(have_file(dir, kind == UNFINISHED
+                                 ? "users/0/kept-0/session.dat.tmp"
+                                 : "users/0/kept-0/session.dat"));
+         CHECK(reads_as(dir, "users/0/kept-0/device.key", OTHER));
+      }
+   }
+
+   /* A read the card refuses is not an answer, so no key is removed on it. */
+   char path[768];
+   fresh_userdata_root(root, "zeros-probe", dir, sizeof(dir));
+   snprintf(path, sizeof(path), "%s/absent", dir);
+   CHECK(cobalt_session_store_zeros_open(path) == 0);
+   spill(dir, "junk", "junk", 4);
+   snprintf(path, sizeof(path), "%s/junk", dir);
+   CHECK(cobalt_session_store_zeros_open(path) == 0);
+   spill(dir, "sealed", (const char *) SEALED, sizeof(SEALED));
+   snprintf(path, sizeof(path), "%s/sealed", dir);
+   CHECK(cobalt_session_store_zeros_open(path) == 1);
+   snprintf(path, sizeof(path), "%s/refused", dir);
+   CHECK(mkdir(path, 0700) == 0); /* opens, then will not be read */
+   CHECK(cobalt_session_store_zeros_open(path) == -1);
+
+   /* With every kept folder used, an unreadable session stays where it is. */
+   fresh_userdata_root(root, "zeros-full", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   s_refuse_name = "device.key";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   spill(dir, "users/0/device.key", OTHER, 32);
+   for (int k = 0; k < 8; k++) {
+      snprintf(path, sizeof(path), "%s/users/0/kept-%d", dir, k);
+      CHECK(mkdir(path, 0700) == 0);
+   }
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "device.key"));
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "users/0/session.dat"));
+   CHECK(slurp(dir, "users/0/device.key", now) == 32 &&
+         memcmp(now, OTHER, 32) == 0);
+}
+
 static void
 test_userdata(const char *root)
 {
    test_userdata_users_are_separate(root);
+   test_userdata_zeroed_older_key(root);
    test_userdata_adopts_once(root);
    test_userdata_fresh_install_claims(root);
    test_userdata_interrupted_adoption(root);
