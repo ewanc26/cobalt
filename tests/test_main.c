@@ -5926,6 +5926,61 @@ reads_as(const char *dir, const char *rel, const char *text)
    return strcmp(got, text) == 0;
 }
 
+static void
+test_userdata_files_held(const char *root)
+{
+   begin("per-user storage: older files held with no sign-in beside them");
+   char dir[512];
+   char path[1024];
+   static const char *const FILES[] = { "drafts.dat", "queue.dat",
+                                        "settings.dat", "postlang.txt" };
+
+   for (int i = 0; i < 4; i++) {
+      char name[32];
+      snprintf(name, sizeof(name), "files-held-%d", i);
+      fresh_userdata_root(root, name, dir, sizeof(dir));
+      make_older_signin(dir, "older.test");
+      put_file(dir, FILES[i], "left by an older build");
+      s_refuse_name = FILES[i];
+      cobalt_userdata_set_rename_for_test(refusing_rename);
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      cobalt_userdata_set_rename_for_test(NULL);
+      /* Only not moved yet: nothing is holding it. */
+      CHECK(!cobalt_userdata_legacy_files_held());
+
+      /* A sign-in written since the claim, then gone again. */
+      put_file(dir, "session.dat", "another user's session");
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(cobalt_userdata_legacy_files_held());
+      snprintf(path, sizeof(path), "%s/session.dat", dir);
+      CHECK(remove(path) == 0);
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(!cobalt_userdata_legacy_held());
+      CHECK(cobalt_userdata_legacy_files_held());
+      CHECK(have_file(dir, FILES[i]));
+
+      /* Someone else's claim is not this user's business. */
+      CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+      CHECK(!cobalt_userdata_legacy_files_held());
+
+      /* Signing out does not end it. */
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      (void) cobalt_session_store_sign_out();
+      CHECK(cobalt_userdata_legacy_files_held());
+
+      /* A claim that cannot be read holds them from anyone. */
+      put_file(dir, "users/legacy-claim", "not a claim");
+      CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+      CHECK(cobalt_userdata_legacy_files_held());
+
+      /* Taken by hand, there is nothing left to hold. */
+      snprintf(path, sizeof(path), "%s/%s", dir, FILES[i]);
+      CHECK(remove(path) == 0);
+      cobalt_userdata_refresh_held();
+      CHECK(!cobalt_userdata_legacy_files_held());
+   }
+}
+
 /* The claim says who took the older files over, not who wrote them: one written
  * since is neither taken nor wiped. */
 static void
@@ -6719,6 +6774,7 @@ test_userdata(const char *root)
    test_userdata_stranded_key(root);
    test_userdata_rewritten_after_claim(root);
    test_userdata_unwritable_marks(root);
+   test_userdata_files_held(root);
    test_userdata_keeps_sealing_key(root);
    test_userdata_keeps_unreadable(root);
    test_userdata_leaves_wiped(root);

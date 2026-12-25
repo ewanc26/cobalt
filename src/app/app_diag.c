@@ -50,9 +50,12 @@ cobalt_app_draw_diagnostics(cobalt_app *app, cobalt_render *r, cobalt_surface_id
    if (cobalt_userdata_status() == COBALT_USERDATA_READY) {
       const bool held = cobalt_userdata_legacy_held();
       const bool back = cobalt_userdata_legacy_may_return();
-      ROW("Profile", held || back, "users/%d%s", cobalt_userdata_profile(),
+      const bool files = cobalt_userdata_legacy_files_held();
+      ROW("Profile", held || back || files, "users/%d%s",
+          cobalt_userdata_profile(),
           back ? " - older sign-in may return"
-               : held ? " - older sign-in held" : "");
+               : held ? " - older sign-in held"
+                      : files ? " - older files held" : "");
    } else {
       ROW("Profile", true, "%s - nothing personal is saved",
           cobalt_userdata_status() == COBALT_USERDATA_NO_STORAGE

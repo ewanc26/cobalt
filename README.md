@@ -252,8 +252,8 @@ takes the older files over, for example by someone using an earlier version
 before the take-over finished. It cannot tell whose they are, so it neither uses
 nor wipes the sign-in, and leaves the older drafts, queued posts and settings
 where they are: someone else's queue must never be sent as you. It records this
-as `users/legacy-changed`. If only drafts, a queue or settings are left, nothing
-on screen may say that they are held.
+as `users/legacy-changed`. If only drafts, a queue or settings are left,
+Diagnostics shows `older files held` on the Profile row.
 
 #### Getting held files back
 
