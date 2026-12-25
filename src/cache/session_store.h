@@ -105,7 +105,8 @@ bool cobalt_session_store_save(const cobalt_stored_session *session);
 bool cobalt_session_store_load(cobalt_stored_session *out);
 /* Seal a session that is under a key of zeros again, under a new key. Call at
  * start-up, after a load. True if it was sealed again; false if there was no
- * need, or it could not be done, and then it still loads. */
+ * need, or it could not be done, as when the card does not confirm a write,
+ * and then it still loads. */
 bool cobalt_session_store_reseal(void);
 
 /* Whether the file at `path` was sealed under a key of zeros, which is what a
@@ -114,6 +115,8 @@ int cobalt_session_store_zeros_open(const char *path);
 
 /* Test seam: replace rename() in the swap. NULL restores it. */
 void cobalt_session_store_set_rename_for_test(int (*fn)(const char *, const char *));
+/* Stands in for fsync(); NULL restores it. */
+void cobalt_session_store_set_fsync_for_test(int (*fn)(int));
 
 /* True if a stored session file is present. Does not attempt to decrypt it. */
 bool cobalt_session_store_exists(void);
