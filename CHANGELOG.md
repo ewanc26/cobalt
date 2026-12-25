@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- A saved session that cannot be read is now kept on the card, with its key, instead of being erased or written over. Signing out leaves it there and says so. ([#355](https://github.com/ewanc26/cobalt/pull/355))
+
 - A failed sign-in or a sign-out no longer erases the key that an earlier sign-in still waiting on the card needs. ([#354](https://github.com/ewanc26/cobalt/pull/354))
 
 - Signing out now warns that an older sign-in may come back when the SD card cannot say whether it had changed and it could not be marked. ([#350](https://github.com/ewanc26/cobalt/pull/350))
