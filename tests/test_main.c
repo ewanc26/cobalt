@@ -6010,7 +6010,7 @@ test_userdata_keeps_unreadable(const char *root)
 
    /* Signing out leaves what was kept, and says something was left. */
    sign_in("fresh.test");
-   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_KEPT);
    CHECK(!cobalt_session_store_exists());
    CHECK(have_file(dir, "users/0/kept-1/session.dat"));
 
@@ -6029,6 +6029,51 @@ test_userdata_keeps_unreadable(const char *root)
       CHECK(cobalt_session_store_clear() == (i < 8));
    }
    CHECK(reads_as(dir, "users/0/session.dat", "cannot be read"));
+   /* Nor does a new sign-in write over it. */
+   cobalt_stored_session next;
+   fill_session(&next);
+   CHECK(!cobalt_session_store_save(&next));
+   CHECK(reads_as(dir, "users/0/session.dat", "cannot be read"));
+
+   /* A sign-in over one that cannot be read keeps it first. */
+   fresh_userdata_root(root, "kept-save", dir, sizeof(dir));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   put_file(dir, "users/0/session.dat", "cannot be read");
+   sign_in("fresh.test");
+   CHECK(reads_as(dir, "users/0/kept-0/session.dat", "cannot be read"));
+   CHECK(signed_in_as("fresh.test"));
+
+   /* A key that must stay for an older session is copied beside it too. */
+   half_taken(root, "kept-shared", "session.dat", dir, sizeof(dir));
+   const long shared_size = slurp(dir, "users/0/device.key", key);
+   put_file(dir, "users/0/session.dat", "cannot be read");
+   CHECK(cobalt_session_store_clear());
+   CHECK(same_bytes(dir, "users/0/device.key", key, shared_size));
+   CHECK(same_bytes(dir, "users/0/kept-0/device.key", key, shared_size));
+   CHECK(reads_as(dir, "users/0/kept-0/session.dat", "cannot be read"));
+
+   /* A copy that fails leaves everything where it was, and uses no folder. */
+   fresh_userdata_root(root, "kept-fail", dir, sizeof(dir));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   put_file(dir, "users/0/session.dat", "cannot be read");
+   put_file(dir, "users/0/device.key", "a key");
+   snprintf(path, sizeof(path), "%s/users/0/session.dat.tmp", dir);
+   CHECK(mkdir(path, 0777) == 0);
+   CHECK(!cobalt_session_store_clear());
+   CHECK(reads_as(dir, "users/0/session.dat", "cannot be read"));
+   CHECK(reads_as(dir, "users/0/device.key", "a key"));
+   snprintf(path, sizeof(path), "%s/users/0/kept-0", dir);
+   struct stat st;
+   CHECK(stat(path, &st) != 0);
+
+   /* A folder holding only what was kept is still somebody's. */
+   snprintf(path, sizeof(path), "%s/users/0/session.dat.tmp", dir);
+   CHECK(rmdir(path) == 0);
+   CHECK(cobalt_session_store_clear());
+   snprintf(path, sizeof(path), "%s/users/0/owner", dir);
+   CHECK(remove(path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);
+   CHECK(cobalt_userdata_profile() == 1);
 }
 
 static void

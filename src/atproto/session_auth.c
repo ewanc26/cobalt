@@ -725,6 +725,9 @@ say_left(cobalt_job_result *r, cobalt_sign_out_result signed_out)
       case COBALT_SIGN_OUT_LEGACY_HELD:
          left = "An older sign-in on the card was left: its owner could not be checked.";
          break;
+      case COBALT_SIGN_OUT_KEPT:
+         left = "A sign-in that could not be read is still on the card: see the README.";
+         break;
       case COBALT_SIGN_OUT_LEGACY_UNSAFE:
          left = "An older sign-in on the card could not be locked and may come back: see the README.";
          break;

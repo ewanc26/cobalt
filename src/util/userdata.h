@@ -96,9 +96,11 @@ bool cobalt_userdata_legacy_may_return(void);
 bool cobalt_userdata_key_seals_legacy(void);
 
 /* Move these files from this user's folder into a new numbered folder inside
- * it, for material that cannot be shown to be safe to erase. Files that are not
- * there are skipped. False, with nothing erased, if any could not be moved. */
-bool cobalt_userdata_keep_aside(const char *const *names, size_t count);
+ * it, for material that cannot be shown to be safe to erase, with a copy of
+ * `copy_only` (or NULL), which stays. Files that are not there are skipped.
+ * False, with nothing erased, if they could not all be kept. */
+bool cobalt_userdata_keep_aside(const char *const *names, size_t count,
+                               const char *copy_only);
 
 /* This user's folder holds a session that was kept aside like that. */
 bool cobalt_userdata_has_kept(void);
