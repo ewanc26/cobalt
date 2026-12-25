@@ -348,7 +348,7 @@ file_changed(size_t i)
    /* The user's own copy wins, so the older one is not wanted either way. */
    char own[COBALT_PATH_MAX];
    if (profile_path(own, sizeof(own), s_profile, PERSONAL_FILES[i]) &&
-       !absent(own)) {
+       exists(own)) {
       return false;
    }
    files_print then = { 0 };

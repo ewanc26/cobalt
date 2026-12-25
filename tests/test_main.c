@@ -6062,6 +6062,17 @@ test_userdata_files_written_after_claim(const char *root)
    CHECK(!cobalt_userdata_legacy_files_held());
    CHECK(have_file(dir, "users/legacy-done"));
 
+   /* A card that will not say whether there is an own copy does not let a
+    * changed one through. */
+   file_still_waiting(root, "own-unknown", "queue.dat", dir, sizeof(dir));
+   put_file(dir, "queue.dat", "someone else's since");
+   snprintf(path, sizeof(path), "%s/users/0/queue.dat", dir);
+   CHECK(symlink("queue.dat", path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(reads_as(dir, "queue.dat", "someone else's since"));
+   CHECK(cobalt_userdata_legacy_files_held());
+   CHECK(remove(path) == 0);
+
    /* Zeros at the front mean a wiped sign-in, not a wiped draft. */
    file_still_waiting(root, "zero-front", "drafts.dat", dir, sizeof(dir));
    static const char FRONT[32] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
