@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- Sealing such a sign-in again now stops if the card reports that a write failed, and leaves the old copy. ([#363](https://github.com/ewanc26/cobalt/pull/363))
+
 - A saved sign-in sealed under an all-zero key, which could be read without any key, is now sealed again under a new one. ([#362](https://github.com/ewanc26/cobalt/pull/362))
 
 - Taking over an older sign-in no longer lets an all-zero `device.key`, left by a cut-short erase, push your own key aside. ([#361](https://github.com/ewanc26/cobalt/pull/361))
