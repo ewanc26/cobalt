@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define SESSION_FILE "session.dat"
 #define SESSION_TMP_FILE SESSION_FILE ".tmp"
@@ -154,6 +155,18 @@ has_session_file(void)
    return present;
 }
 
+/* fflush() only empties stdio's buffer; on the console fsync() reaches the
+ * card (util/entropy.c). */
+static bool
+flush_to_card(FILE *f)
+{
+   if (fflush(f) != 0) {
+      return false;
+   }
+   (void) fsync(fileno(f));
+   return true;
+}
+
 /* Load the per-installation key, creating it on first use. */
 static bool
 device_key(unsigned char key[DEVICE_KEY_SIZE], bool create)
@@ -171,15 +184,13 @@ device_key(unsigned char key[DEVICE_KEY_SIZE], bool create)
       bool exact = (read == DEVICE_KEY_SIZE) && (fgetc(f) == EOF);
       fclose(f);
       /* All zeros is what a cut-short erase leaves, and anyone could use it, so
-       * a new one is made before sealing. Not while a session file is there:
-       * it may be sealed under this one, and replacing the key ahead of the
-       * file would lose it to a failed save. */
+       * a new one is made before sealing. A session already sealed under zeros
+       * still opens (read_stored), so nothing is lost by replacing it. */
       unsigned char any = 0;
       for (size_t i = 0; exact && i < DEVICE_KEY_SIZE; i++) {
          any |= key[i];
       }
-      if (exact && (!create || any != 0 || has_session_file() ||
-                    cobalt_userdata_key_seals_legacy())) {
+      if (exact && (!create || any != 0)) {
          return true;
       }
       COBALT_LOGW("session store: %s is not a usable %d-byte key", path,
@@ -202,14 +213,20 @@ device_key(unsigned char key[DEVICE_KEY_SIZE], bool create)
       return false;
    }
 
-   bool written = fwrite(key, 1, DEVICE_KEY_SIZE, f) == DEVICE_KEY_SIZE;
+   bool written = fwrite(key, 1, DEVICE_KEY_SIZE, f) == DEVICE_KEY_SIZE &&
+                  flush_to_card(f);
    if (fclose(f) != 0) {
       written = false;
    }
 
    if (!written) {
       COBALT_LOGE("session store: failed to write %s", path);
-      remove(path);
+      /* Left short beside a session file, here or still waiting: one sealed
+       * under zeros loads only while there is a key file, and a short one is
+       * replaced next time. */
+      if (!has_session_file() && !cobalt_userdata_key_seals_legacy()) {
+         remove(path);
+      }
       wipe(key, DEVICE_KEY_SIZE);
       return false;
    }
@@ -471,6 +488,33 @@ done:
    return ok;
 }
 
+/* Under device.key, or under the zeros an earlier build could seal with, so it
+ * still opens after that key has been replaced. Not with no key file: an erase
+ * removes it, and what it could not overwrite must stay shut. */
+static bool
+read_stored(const char *path, cobalt_stored_session *out)
+{
+   char key[COBALT_PATH_MAX];
+   struct stat st;
+   const bool keyed = data_file(key, sizeof(key), DEVICE_KEY_FILE) &&
+                      stat(key, &st) == 0;
+   memset(out, 0, sizeof(*out));
+   return (keyed && read_session_file(path, out, true, NULL)) ||
+          read_session_file(path, out, false, NULL);
+}
+
+
+static bool shred(const char *path);
+
+/* One that needs no key is overwritten, not just unlinked. */
+static void
+shred_if_keyless(const char *path)
+{
+   if (cobalt_session_store_zeros_open(path) == 1) {
+      (void) shred(path);
+   }
+}
+
 /* For when rename() will not do it: the same bytes, written straight over. */
 static bool
 copy_session_file(const char *from, const char *to)
@@ -487,7 +531,7 @@ copy_session_file(const char *from, const char *to)
       wipe(bytes, sizeof(bytes));
       return false;
    }
-   bool ok = fwrite(bytes, 1, n, out) == n;
+   bool ok = fwrite(bytes, 1, n, out) == n && flush_to_card(out);
    if (fclose(out) != 0) {
       ok = false;
    }
@@ -503,6 +547,7 @@ copy_session_file(const char *from, const char *to)
 static bool
 swap_in(const char *tmp, const char *path)
 {
+   shred_if_keyless(path);
    remove(path);
    if (rename_fn(tmp, path) == 0) {
       return true;
@@ -511,6 +556,7 @@ swap_in(const char *tmp, const char *path)
    if (!copy_session_file(tmp, path)) {
       return false;
    }
+   shred_if_keyless(tmp);
    remove(tmp);
    return true;
 }
@@ -537,7 +583,7 @@ recover_interrupted_swap(void)
    fclose(f);
 
    static cobalt_stored_session probe;
-   const bool complete = read_session_file(tmp, &probe, false, NULL);
+   const bool complete = read_stored(tmp, &probe);
    wipe(&probe, sizeof(probe));
    return !complete || swap_in(tmp, path);
 }
@@ -582,8 +628,66 @@ cobalt_session_store_zeros_open(const char *path)
    return opens ? 1 : unread ? -1 : 0;
 }
 
-bool
-cobalt_session_store_save(const cobalt_stored_session *session)
+/* Seal the session under `key` into `tmp`. A partial file is removed. */
+static bool
+write_sealed(const char *tmp, const unsigned char *key,
+             const cobalt_stored_session *session)
+{
+   static unsigned char payload[PAYLOAD_MAX];
+   size_t payload_len = 0;
+   unsigned char header[HEADER_SIZE];
+   memset(header, 0, sizeof(header));
+   memcpy(header, FILE_MAGIC, FILE_MAGIC_LEN);
+   header[FILE_MAGIC_LEN] =
+      session->kind == COBALT_SESSION_OAUTH ? FILE_VERSION_OAUTH : FILE_VERSION;
+
+   bool ok = encode_payload(session, payload, sizeof(payload), &payload_len);
+   if (!ok) {
+      COBALT_LOGE("session store: credentials do not fit the payload buffer");
+   }
+   ok = ok && random_bytes(header + FILE_MAGIC_LEN + 8, NONCE_SIZE,
+                           "cobalt.session.nonce") &&
+        crypt_in_place(key, header + FILE_MAGIC_LEN + 8, payload, payload_len);
+
+   /* Temp file plus rename, matching what util/entropy.c does for the seed:
+    * losing power mid-write must not cost the user their existing session. */
+   if (ok) {
+      FILE *f = fopen(tmp, "wb");
+      if (!f) {
+         COBALT_LOGE("session store: cannot open %s for writing", tmp);
+         ok = false;
+      } else {
+         ok = fwrite(header, 1, sizeof(header), f) == sizeof(header) &&
+              fwrite(payload, 1, payload_len, f) == payload_len &&
+              flush_to_card(f);
+         if (fclose(f) != 0) {
+            ok = false;
+         }
+         if (!ok) {
+            COBALT_LOGE("session store: failed to write %s", tmp);
+            remove(tmp);
+         }
+      }
+   }
+   wipe(payload, sizeof(payload));
+   return ok;
+}
+
+/* Whether what was just written reads back, under the key on the card or under
+ * zeros, whichever sealed it. */
+static bool
+reads_back(const char *path, bool zeros)
+{
+   static cobalt_stored_session probe;
+   const bool ok = read_session_file(path, &probe, zeros, NULL);
+   wipe(&probe, sizeof(probe));
+   return ok;
+}
+
+/* `reseal` only swaps a copy under zeros for one under a real key, and leaves
+ * the file alone if it cannot. */
+static bool
+save_session(const cobalt_stored_session *session, bool reseal)
 {
    if (!session) {
       return false;
@@ -596,8 +700,9 @@ cobalt_session_store_save(const cobalt_stored_session *session)
 
    char path[COBALT_PATH_MAX];
    char tmp[COBALT_PATH_MAX];
-   /* Writing over a session that cannot be read would erase it. */
-   if (holds_unreadable_session() &&
+   /* Writing over a session that cannot be read would erase it. A reseal has
+    * just read it, and moves nothing aside over a failed second look. */
+   if (!reseal && holds_unreadable_session() &&
        !keep_unreadable(cobalt_userdata_key_seals_legacy())) {
       COBALT_LOGE("session store: an unreadable session could not be kept aside, so "
                "nothing was written over it");
@@ -615,53 +720,38 @@ cobalt_session_store_save(const cobalt_stored_session *session)
       return false;
    }
 
+   const bool replacing_zeros = cobalt_session_store_zeros_open(path) == 1;
    unsigned char key[DEVICE_KEY_SIZE];
    if (!device_key(key, true)) {
+      if (!replacing_zeros || reseal) {
+         return false;
+      }
+      /* No new key to be had. Refreshed tokens must not be lost over it. */
+      memset(key, 0, sizeof(key));
+   }
+   unsigned char any = 0;
+   for (size_t i = 0; i < sizeof(key); i++) {
+      any |= key[i];
+   }
+
+   if (reseal && (!replacing_zeros || any == 0)) {
+      wipe(key, sizeof(key));
       return false;
    }
 
-   static unsigned char payload[PAYLOAD_MAX];
-   size_t payload_len = 0;
-   bool ok = encode_payload(session, payload, sizeof(payload), &payload_len);
+   bool ok = write_sealed(tmp, key, session);
+   if (ok && replacing_zeros && !reads_back(tmp, any == 0)) {
+      /* The old copy goes only once a new one reads back. A save still has to
+       * keep refreshed tokens, so it tries zeros, as before. */
+      COBALT_LOGE("session store: %s did not read back", tmp);
+      ok = !reseal && any != 0;
+      memset(key, 0, sizeof(key));
+      ok = ok && write_sealed(tmp, key, session) && reads_back(tmp, true);
+      if (!ok) {
+         remove(tmp);
+      }
+   }
    if (!ok) {
-      COBALT_LOGE("session store: credentials do not fit the payload buffer");
-      goto done;
-   }
-
-   unsigned char header[HEADER_SIZE];
-   memset(header, 0, sizeof(header));
-   memcpy(header, FILE_MAGIC, FILE_MAGIC_LEN);
-   header[FILE_MAGIC_LEN] =
-      session->kind == COBALT_SESSION_OAUTH ? FILE_VERSION_OAUTH : FILE_VERSION;
-
-   ok = random_bytes(header + FILE_MAGIC_LEN + 8, NONCE_SIZE, "cobalt.session.nonce");
-   if (!ok) {
-      goto done;
-   }
-
-   ok = crypt_in_place(key, header + FILE_MAGIC_LEN + 8, payload, payload_len);
-   if (!ok) {
-      goto done;
-   }
-
-   /* Temp file plus rename, matching what util/entropy.c does for the seed:
-    * losing power mid-write must not cost the user their existing session. */
-   FILE *f = fopen(tmp, "wb");
-   if (!f) {
-      COBALT_LOGE("session store: cannot open %s for writing", tmp);
-      ok = false;
-      goto done;
-   }
-
-   ok = fwrite(header, 1, sizeof(header), f) == sizeof(header) &&
-        fwrite(payload, 1, payload_len, f) == payload_len;
-   if (fclose(f) != 0) {
-      ok = false;
-   }
-
-   if (!ok) {
-      COBALT_LOGE("session store: failed to write %s", tmp);
-      remove(tmp);
       goto done;
    }
 
@@ -676,8 +766,13 @@ cobalt_session_store_save(const cobalt_stored_session *session)
 
 done:
    wipe(key, sizeof(key));
-   wipe(payload, sizeof(payload));
    return ok;
+}
+
+bool
+cobalt_session_store_save(const cobalt_stored_session *session)
+{
+   return save_session(session, false);
 }
 
 bool
@@ -698,7 +793,7 @@ cobalt_session_store_load(cobalt_stored_session *out)
    }
    /* A complete temporary file that could not be swapped in is still the newer
     * of the two, whatever is left in session.dat. */
-   const bool ok = read_session_file(tmp, out, false, NULL) || read_session_file(path, out, false, NULL);
+   const bool ok = read_stored(tmp, out) || read_stored(path, out);
    if (ok) {
       COBALT_LOGI("session store: loaded credentials for %s", out->handle);
    }
@@ -724,6 +819,26 @@ cobalt_session_store_exists(void)
    }
    fclose(f);
    return true;
+}
+
+bool
+cobalt_session_store_reseal(void)
+{
+   char path[COBALT_PATH_MAX];
+   if (!recover_interrupted_swap() ||
+       !data_file(path, sizeof(path), SESSION_FILE) ||
+       cobalt_session_store_zeros_open(path) != 1) {
+      return false;
+   }
+   static cobalt_stored_session stored;
+   const bool sealed = cobalt_session_store_load(&stored) &&
+                       save_session(&stored, true) &&
+                       cobalt_session_store_zeros_open(path) == 0;
+   wipe(&stored, sizeof(stored));
+   if (!sealed) {
+      COBALT_LOGW("session store: %s is still readable without a key", path);
+   }
+   return sealed;
 }
 
 /*
@@ -762,7 +877,7 @@ shred(const char *path)
          }
          remaining -= (long) chunk;
       }
-      fflush(f);
+      (void) flush_to_card(f);
    }
 
    fclose(f);

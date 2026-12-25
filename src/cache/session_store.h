@@ -99,9 +99,15 @@ bool cobalt_session_store_save(const cobalt_stored_session *session);
 /*
  * Read the credentials back. Returns false — with `out` fully zeroed — if the
  * file is absent, truncated, from a different format version, or does not
- * decrypt cleanly under the current device key.
+ * decrypt cleanly under the current device key. One sealed under zeros by an
+ * earlier build opens under any device.key file, though not without one.
  */
 bool cobalt_session_store_load(cobalt_stored_session *out);
+/* Seal a session that is under a key of zeros again, under a new key. Call at
+ * start-up, after a load. True if it was sealed again; false if there was no
+ * need, or it could not be done, and then it still loads. */
+bool cobalt_session_store_reseal(void);
+
 /* Whether the file at `path` was sealed under a key of zeros, which is what a
  * cut-short erase leaves behind: 1 yes, 0 no, -1 the card would not say. */
 int cobalt_session_store_zeros_open(const char *path);

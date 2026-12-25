@@ -68,6 +68,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 void cobalt_test_set_root(const char *path);
@@ -316,84 +318,170 @@ static const unsigned char SEALED[] = {
    0x70, 0x9e, 0x4e, 0xc1, 0xa1, 0xc5, 0xdb, 0x4f
 };
 
+#define SLURP_MAX (64 * 1024)
+static long slurp(const char *dir, const char *rel, char *out);
+static void spill(const char *dir, const char *rel, const char *bytes, long n);
+
 /* An erase cut short leaves a key of zeros, which anyone could use. */
 static void
 test_session_store_zeroed_key(const char *root)
 {
    begin("a key file of zeros is not a key");
 
-   char key_path[512];
-   snprintf(key_path, sizeof(key_path), "%s/users/0/device.key", root);
-   static const unsigned char ZEROS[32];
-   /* A lone key: a session beside it would be moved aside, key and all. */
-   CHECK(cobalt_session_store_clear());
-   FILE *f = fopen(key_path, "wb");
-   CHECK(f && fwrite(ZEROS, 1, sizeof(ZEROS), f) == sizeof(ZEROS));
-   if (f) {
-      fclose(f);
-   }
-
+   char dir[512];
+   char key_path[600];
+   char session_path[600];
+   char tmp_path[600];
+   snprintf(dir, sizeof(dir), "%s/users/0", root);
+   snprintf(key_path, sizeof(key_path), "%s/device.key", dir);
+   snprintf(session_path, sizeof(session_path), "%s/session.dat", dir);
+   snprintf(tmp_path, sizeof(tmp_path), "%s/session.dat.tmp", dir);
+   static const char ZEROS[32];
+   static const char OTHER[] = "another key, thirty-two bytes ok";
+   static char now[SLURP_MAX];
+   static char before[SLURP_MAX];
    cobalt_stored_session written;
+   static cobalt_stored_session read;
    fill_session(&written);
-   CHECK(cobalt_session_store_save(&written));
 
-   unsigned char key[32] = { 0 };
-   f = fopen(key_path, "rb");
-   CHECK(f && fread(key, 1, sizeof(key), f) == sizeof(key));
-   if (f) {
-      fclose(f);
+   /* A lone key is replaced before anything is sealed. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   CHECK(!cobalt_session_store_reseal());
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(slurp(dir, "device.key", now) == 32 && memcmp(now, ZEROS, 32) != 0);
+   CHECK(!cobalt_session_store_reseal()); /* nothing is sealed under zeros */
+
+   /* A session sealed under zeros opens whatever device.key has become, so an
+    * interrupted change of key costs nothing. With no key file at all it does
+    * not: that is how an erase leaves what it could not overwrite. */
+   for (int key = 0; key < 3; key++) {
+      (void) remove(key_path);
+      if (key > 0) {
+         spill(dir, "device.key", OTHER, key == 1 ? 32 : 5);
+      }
+      spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+      CHECK(cobalt_session_store_load(&read) == (key > 0));
+      CHECK(strcmp(read.did, key > 0 ? written.did : "") == 0);
    }
-   CHECK(memcmp(key, ZEROS, sizeof(ZEROS)) != 0);
-   cobalt_stored_session read;
+
+   /* It is sealed again under a new key: at start-up, or by any save. */
+   for (int by_save = 0; by_save < 2; by_save++) {
+      CHECK(cobalt_session_store_clear());
+      spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+      spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+      CHECK(by_save ? cobalt_session_store_save(&written)
+                    : cobalt_session_store_reseal());
+      CHECK(slurp(dir, "device.key", now) == 32 && memcmp(now, ZEROS, 32) != 0);
+      CHECK(cobalt_session_store_zeros_open(session_path) == 0);
+      CHECK(access(tmp_path, F_OK) != 0);
+      CHECK(cobalt_session_store_load(&read));
+      CHECK(strcmp(read.refresh_jwt, written.refresh_jwt) == 0);
+   }
+   const long n = slurp(dir, "session.dat", before);
+   CHECK(!cobalt_session_store_reseal());
+   CHECK(slurp(dir, "session.dat", now) == n && memcmp(now, before, n) == 0);
+
+   /* Only an unfinished save is there. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   spill(dir, "session.dat.tmp", (const char *) SEALED, sizeof(SEALED));
+   CHECK(cobalt_session_store_reseal());
+   CHECK(cobalt_session_store_zeros_open(session_path) == 0);
+   CHECK(cobalt_session_store_load(&read));
+
+   /* The new copy cannot be written: the old one still opens, and the next
+    * try finishes. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   CHECK(mkdir(tmp_path, 0700) == 0);
+   CHECK(!cobalt_session_store_reseal());
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(rmdir(tmp_path) == 0);
+   CHECK(cobalt_session_store_reseal());
+   CHECK(cobalt_session_store_zeros_open(session_path) == 0);
+   CHECK(cobalt_session_store_load(&read));
+
+   /* A half-written copy beside the old one is written over. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", OTHER, 32);
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   spill(dir, "session.dat.tmp", (const char *) SEALED, 20);
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(cobalt_session_store_reseal());
+   CHECK(cobalt_session_store_zeros_open(session_path) == 0);
+
+   /* No new key can be written: a refreshed session is still saved, as before,
+    * rather than lost. */
+   CHECK(cobalt_session_store_clear());
+   (void) remove(key_path);
+   CHECK(mkdir(key_path, 0700) == 0);
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   snprintf(written.refresh_jwt, sizeof(written.refresh_jwt), "rotated");
+   /* At start-up it is left exactly as it is. */
+   CHECK(!cobalt_session_store_reseal());
+   CHECK(slurp(dir, "session.dat", now) == (long) sizeof(SEALED) &&
+         memcmp(now, SEALED, sizeof(SEALED)) == 0);
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(strcmp(read.refresh_jwt, "rotated") == 0);
+   CHECK(rmdir(key_path) == 0);
+
+   /* The new key does not read back: start-up changes nothing, and a save
+    * keeps the refreshed session under zeros. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   CHECK(chmod(key_path, 0200) == 0); /* takes the write, refuses the read */
+   CHECK(!cobalt_session_store_reseal());
+   CHECK(slurp(dir, "session.dat", now) == (long) sizeof(SEALED) &&
+         memcmp(now, SEALED, sizeof(SEALED)) == 0);
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(cobalt_session_store_zeros_open(session_path) == 1);
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(strcmp(read.refresh_jwt, "rotated") == 0);
+   CHECK(chmod(key_path, 0600) == 0);
+
+   /* Nothing reads back: the old copy is not touched. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   spill(dir, "session.dat.tmp", "x", 1);
+   CHECK(chmod(tmp_path, 0200) == 0);
+   CHECK(!cobalt_session_store_save(&written));
+   CHECK(slurp(dir, "session.dat", now) == (long) sizeof(SEALED) &&
+         memcmp(now, SEALED, sizeof(SEALED)) == 0);
+
+   /* The key file opens but the new key will not go in, as on a full card: the
+    * session still loads afterwards. */
+   CHECK(cobalt_session_store_clear());
+   spill(dir, "device.key", ZEROS, sizeof(ZEROS));
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   struct rlimit limit;
+   CHECK(getrlimit(RLIMIT_FSIZE, &limit) == 0);
+   struct rlimit none = limit;
+   none.rlim_cur = 0;
+   (void) fflush(NULL);
+   void (*on_full)(int) = signal(SIGXFSZ, SIG_IGN);
+   const int limited = setrlimit(RLIMIT_FSIZE, &none);
+   const bool resealed = cobalt_session_store_reseal();
+   const int restored = setrlimit(RLIMIT_FSIZE, &limit);
+   (void) signal(SIGXFSZ, on_full);
+   clearerr(stdout);
+   CHECK(limited == 0 && restored == 0 && !resealed);
    CHECK(cobalt_session_store_load(&read));
    CHECK(strcmp(read.did, written.did) == 0);
+   CHECK(cobalt_session_store_reseal());
 
-   /* The key of a session already sealed under zeros is left while it is
-    * there: replacing it ahead of the file would lose the sign-in to a failed
-    * save. */
-   char session_path[512];
-   snprintf(session_path, sizeof(session_path), "%s/users/0/session.dat", root);
-   f = fopen(session_path, "wb");
-   CHECK(f && fwrite(SEALED, 1, sizeof(SEALED), f) == sizeof(SEALED));
-   if (f) {
-      fclose(f);
-   }
-   f = fopen(key_path, "wb");
-   CHECK(f && fwrite(ZEROS, 1, sizeof(ZEROS), f) == sizeof(ZEROS));
-   if (f) {
-      fclose(f);
-   }
-   CHECK(cobalt_session_store_load(&read));
-   CHECK(cobalt_session_store_save(&read));
-   CHECK(cobalt_session_store_load(&read));
-   f = fopen(key_path, "rb");
-   CHECK(f && fread(key, 1, sizeof(key), f) == sizeof(key) &&
-         memcmp(key, ZEROS, sizeof(ZEROS)) == 0);
-   if (f) {
-      fclose(f);
-   }
+   /* A sign-out that cannot overwrite it still does not leave it loadable. */
    CHECK(cobalt_session_store_clear());
-
-   /* The same when only an unfinished save is there. */
-   char tmp_path[512];
-   snprintf(tmp_path, sizeof(tmp_path), "%s/users/0/session.dat.tmp", root);
-   f = fopen(tmp_path, "wb");
-   CHECK(f && fwrite(SEALED, 1, sizeof(SEALED), f) == sizeof(SEALED));
-   if (f) {
-      fclose(f);
-   }
-   f = fopen(key_path, "wb");
-   CHECK(f && fwrite(ZEROS, 1, sizeof(ZEROS), f) == sizeof(ZEROS));
-   if (f) {
-      fclose(f);
-   }
-   CHECK(cobalt_session_store_save(&written));
-   f = fopen(key_path, "rb");
-   CHECK(f && fread(key, 1, sizeof(key), f) == sizeof(key) &&
-         memcmp(key, ZEROS, sizeof(ZEROS)) == 0);
-   if (f) {
-      fclose(f);
-   }
+   spill(dir, "device.key", OTHER, 32);
+   spill(dir, "session.dat", (const char *) SEALED, sizeof(SEALED));
+   CHECK(chmod(session_path, 0400) == 0);
+   CHECK(!cobalt_session_store_clear());
+   CHECK(!cobalt_session_store_load(&read));
+   CHECK(chmod(session_path, 0600) == 0);
    CHECK(cobalt_session_store_clear());
 }
 
@@ -6010,7 +6098,6 @@ test_userdata_unwritable_marks(const char *root)
    }
 }
 
-#define SLURP_MAX (64 * 1024)
 
 static long
 slurp(const char *dir, const char *rel, char out[SLURP_MAX])
@@ -6083,14 +6170,37 @@ test_userdata_keeps_sealing_key(const char *root)
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
    CHECK(signed_in_as("older.test"));
 
-   /* A zeroed key that may be all that opens a waiting session stays too. */
+   /* A zeroed key is replaced even while a session waits: what was sealed
+    * under zeros opens without it. */
    half_taken(root, "sealing-zeros", "session.dat", dir, sizeof(dir));
    static const char ZEROS[32];
    spill(dir, "users/0/device.key", ZEROS, sizeof(ZEROS));
-   sign_in("rejected.test");
+   spill(dir, "users/0/session.dat", (const char *) SEALED, sizeof(SEALED));
    static char now_key[SLURP_MAX];
+   CHECK(cobalt_session_store_reseal());
    CHECK(slurp(dir, "users/0/device.key", now_key) == sizeof(ZEROS) &&
-         memcmp(now_key, ZEROS, sizeof(ZEROS)) == 0);
+         memcmp(now_key, ZEROS, sizeof(ZEROS)) != 0);
+   CHECK(signed_in_as("someone.bsky.social"));
+
+   /* A full card: the key file stays for the waiting session, which would not
+    * open with none. */
+   half_taken(root, "sealing-full", "session.dat", dir, sizeof(dir));
+   spill(dir, "users/0/device.key", ZEROS, sizeof(ZEROS));
+   cobalt_stored_session next;
+   fill_session(&next);
+   struct rlimit limit;
+   CHECK(getrlimit(RLIMIT_FSIZE, &limit) == 0);
+   struct rlimit none = limit;
+   none.rlim_cur = 0;
+   (void) fflush(NULL);
+   void (*on_full)(int) = signal(SIGXFSZ, SIG_IGN);
+   const int limited = setrlimit(RLIMIT_FSIZE, &none);
+   const bool saved = cobalt_session_store_save(&next);
+   const int restored = setrlimit(RLIMIT_FSIZE, &limit);
+   (void) signal(SIGXFSZ, on_full);
+   clearerr(stdout);
+   CHECK(limited == 0 && restored == 0 && !saved);
+   CHECK(have_file(dir, "users/0/device.key"));
 }
 
 static bool

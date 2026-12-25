@@ -647,6 +647,10 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
       return;
    }
 
+   /* One an earlier build left readable without a key, before anything else
+    * can go wrong. It resumes either way. */
+   (void) cobalt_session_store_reseal();
+
    if (stored.kind == COBALT_SESSION_OAUTH) {
       resume_oauth(&stored, r, state);
       memset(&stored, 0, sizeof(stored));
