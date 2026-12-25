@@ -370,6 +370,28 @@ test_session_store_zeroed_key(const char *root)
       fclose(f);
    }
    CHECK(cobalt_session_store_clear());
+
+   /* The same when only an unfinished save is there. */
+   char tmp_path[512];
+   snprintf(tmp_path, sizeof(tmp_path), "%s/users/0/session.dat.tmp", root);
+   f = fopen(tmp_path, "wb");
+   CHECK(f && fwrite(SEALED, 1, sizeof(SEALED), f) == sizeof(SEALED));
+   if (f) {
+      fclose(f);
+   }
+   f = fopen(key_path, "wb");
+   CHECK(f && fwrite(ZEROS, 1, sizeof(ZEROS), f) == sizeof(ZEROS));
+   if (f) {
+      fclose(f);
+   }
+   CHECK(cobalt_session_store_save(&written));
+   f = fopen(key_path, "rb");
+   CHECK(f && fread(key, 1, sizeof(key), f) == sizeof(key) &&
+         memcmp(key, ZEROS, sizeof(ZEROS)) == 0);
+   if (f) {
+      fclose(f);
+   }
+   CHECK(cobalt_session_store_clear());
 }
 
 static void
@@ -6057,6 +6079,15 @@ test_userdata_keeps_sealing_key(const char *root)
    spill(dir, "users/0/device.key", keep_key, key_size);
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
    CHECK(signed_in_as("older.test"));
+
+   /* A zeroed key that may be all that opens a waiting session stays too. */
+   half_taken(root, "sealing-zeros", "session.dat", dir, sizeof(dir));
+   static const char ZEROS[32];
+   spill(dir, "users/0/device.key", ZEROS, sizeof(ZEROS));
+   sign_in("rejected.test");
+   static char now_key[SLURP_MAX];
+   CHECK(slurp(dir, "users/0/device.key", now_key) == sizeof(ZEROS) &&
+         memcmp(now_key, ZEROS, sizeof(ZEROS)) == 0);
 }
 
 static bool
