@@ -245,27 +245,35 @@ they are, nobody is signed in with the older sign-in, and signing out leaves it
 alone. The older settings, drafts and queued posts stay behind with it.
 Diagnostics shows `older sign-in held` on the Profile row.
 
-To bring them back by hand, sign out, turn the console off, and delete from
-`sd:/wiiu/apps/cobalt/users/` the `legacy-quarantine` folder, the
-`<n>/legacy-refused` folder, and `legacy-claim` if it is damaged. Then start
-Cobalt as the user the files belong to. To discard the sign-in instead, delete
-`session.dat`, `session.dat.tmp` and `device.key` from
-`sd:/wiiu/apps/cobalt/`.
+Cobalt also holds them if a sign-in file has been written since it noted who
+takes the older files over, for example by someone using an earlier version
+before the take-over finished. It cannot tell whose they are, so it neither uses
+nor wipes the sign-in, and leaves the older drafts, queued posts and settings
+where they are: someone else's queue must never be sent as you. It records this
+as `users/legacy-changed`. If only drafts, a queue or settings are left, nothing
+on screen may say that they are held.
+
+#### Getting held files back
+
+Do this only if you are sure the files are yours.
+
+1. Sign out, then turn the console off.
+2. Settings, drafts or a queue saved in your profile since then win over the
+   older ones. Move those out of `sd:/wiiu/apps/cobalt/users/<n>/` first if you
+   want the older ones back. `<n>` is the number on the Profile row in
+   Diagnostics.
+3. From `sd:/wiiu/apps/cobalt/users/`, delete whichever of these exist: the
+   `legacy-changed` folder, the `legacy-quarantine` folder, the
+   `<n>/legacy-refused` folder, and `legacy-claim` if it is damaged or
+   `legacy-changed` was there.
+4. Start Cobalt as the user the files belong to.
+
+To discard them instead, delete `session.dat`, `session.dat.tmp`, `device.key`
+and any older drafts, queue and settings files from `sd:/wiiu/apps/cobalt/`.
 
 Removing those marks also brings back an older sign-in that you have since
 replaced or signed out of, if it is still on the card. Leave
 `legacy-signin-over` where it is.
-
-The record of who takes the older files over also notes what the older sign-in
-files held. If one has been written since, for example by someone using an
-earlier version before the take-over finished, Cobalt cannot tell whose it is: it
-neither uses nor wipes it. The older drafts,
-queued posts and settings stay where they are too. If you are sure the files are yours, sign out, turn
-the console off, delete `legacy-changed` and `legacy-claim` along with the marks
-above, then start Cobalt as the user they belong to. Settings, drafts or a queue
-saved in your profile since then win over the older ones, so move those out of
-`users/<n>/` first if you want the older ones back. If instead you are discarding
-files that are not yours, delete the older drafts, queue and settings too.
 
 If signing out says a sign-in could not be erased, turn the console off and
 delete `session.dat`, `session.dat.tmp` and `device.key` from
