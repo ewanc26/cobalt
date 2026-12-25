@@ -6130,6 +6130,34 @@ test_userdata_keeps_unreadable(const char *root)
    CHECK(cobalt_userdata_profile() == 1);
 }
 
+/* A wipe that was cut short leaves zeros. That is no sign-in to move in. */
+static void
+test_userdata_leaves_wiped(const char *root)
+{
+   begin("per-user storage: a part-wiped session is not moved in");
+   char dir[512];
+   static const char zeros[64];
+   fresh_userdata_root(root, "wiped", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   spill(dir, "session.dat", zeros, sizeof(zeros));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "users/0/session.dat"));
+   CHECK(!cobalt_session_store_exists());
+   /* Signing out finishes the wipe. */
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_DONE);
+   CHECK(!have_file(dir, "session.dat"));
+
+   /* Nor does a part-wiped unfinished save hold the session behind it back. */
+   fresh_userdata_root(root, "wiped-tmp", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   spill(dir, "session.dat.tmp", zeros, sizeof(zeros));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "session.dat.tmp"));
+   CHECK(!have_file(dir, "users/0/session.dat.tmp"));
+   CHECK(signed_in_as("older.test"));
+}
+
 static void
 test_userdata(const char *root)
 {
@@ -6153,6 +6181,7 @@ test_userdata(const char *root)
    test_userdata_unwritable_marks(root);
    test_userdata_keeps_sealing_key(root);
    test_userdata_keeps_unreadable(root);
+   test_userdata_leaves_wiped(root);
 
    /* Back to the directory and user the other tests use. */
    cobalt_test_set_root(root);
