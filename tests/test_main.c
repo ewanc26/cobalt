@@ -5973,6 +5973,64 @@ test_userdata_keeps_sealing_key(const char *root)
    CHECK(signed_in_as("older.test"));
 }
 
+static bool
+same_bytes(const char *dir, const char *rel, const char *bytes, long n)
+{
+   static char now[SLURP_MAX];
+   return n > 0 && slurp(dir, rel, now) == n && memcmp(now, bytes, (size_t) n) == 0;
+}
+
+/* A recovery that picks up the wrong key: nothing it moved may be erased. */
+static void
+test_userdata_keeps_unreadable(const char *root)
+{
+   begin("per-user storage: a session that cannot be read is kept, not erased");
+   char dir[512];
+   char path[1024];
+   static char session[SLURP_MAX];
+   static char key[SLURP_MAX];
+   half_taken(root, "kept", "session.dat", dir, sizeof(dir));
+   put_file(dir, "device.key", "their key");
+   const long session_size = slurp(dir, "session.dat", session);
+   const long key_size = slurp(dir, "users/0/device.key", key);
+   snprintf(path, sizeof(path), "%s/users/legacy-claim", dir);
+   CHECK(remove(path) == 0);
+   snprintf(path, sizeof(path), "%s/users/legacy-changed", dir);
+   (void) rmdir(path);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(same_bytes(dir, "users/0/kept-0/device.key", key, key_size));
+
+   /* The automatic clear that follows a failed resume. */
+   CHECK(!signed_in_as("older.test"));
+   CHECK(cobalt_session_store_clear());
+   CHECK(!cobalt_session_store_exists());
+   CHECK(reads_as(dir, "users/0/kept-1/device.key", "their key"));
+   CHECK(same_bytes(dir, "users/0/kept-1/session.dat", session, session_size));
+   CHECK(same_bytes(dir, "users/0/kept-0/device.key", key, key_size));
+
+   /* Signing out leaves what was kept, and says something was left. */
+   sign_in("fresh.test");
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_LEGACY_HELD);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(have_file(dir, "users/0/kept-1/session.dat"));
+
+   /* A sign-in that can be read is still erased. */
+   fresh_userdata_root(root, "kept-none", dir, sizeof(dir));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   sign_in("fresh.test");
+   CHECK(cobalt_session_store_clear());
+   CHECK(!have_file(dir, "users/0/session.dat"));
+   CHECK(!have_file(dir, "users/0/device.key"));
+   CHECK(!have_file(dir, "users/0/kept-0/session.dat"));
+
+   /* With no folder left to keep it in, it stays where it is. */
+   for (int i = 0; i < 9; i++) {
+      put_file(dir, "users/0/session.dat", "cannot be read");
+      CHECK(cobalt_session_store_clear() == (i < 8));
+   }
+   CHECK(reads_as(dir, "users/0/session.dat", "cannot be read"));
+}
+
 static void
 test_userdata(const char *root)
 {
@@ -5995,6 +6053,7 @@ test_userdata(const char *root)
    test_userdata_rewritten_after_claim(root);
    test_userdata_unwritable_marks(root);
    test_userdata_keeps_sealing_key(root);
+   test_userdata_keeps_unreadable(root);
 
    /* Back to the directory and user the other tests use. */
    cobalt_test_set_root(root);

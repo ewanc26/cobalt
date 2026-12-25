@@ -639,7 +639,8 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
       if (cobalt_session_store_exists()) {
          COBALT_LOGW("session: stored credentials could not be decoded, clearing");
          cobalt_session_store_clear();
-         cobalt_session_set_message(r, "The saved session could not be read. Sign in again.");
+         cobalt_session_set_message(r, "The saved session could not be read, and was not "
+                                       "erased. Sign in again.");
       } else {
          cobalt_session_set_message(r, "No saved session was found.");
       }

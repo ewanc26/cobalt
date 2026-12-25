@@ -700,10 +700,42 @@ clear_own(bool keep_key)
    return ok;
 }
 
+/* There is a session file, and neither it nor a finished save can be read: a
+ * wrong key, damage or the card. Which of those cannot be told. */
+static bool
+holds_unreadable_session(void)
+{
+   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE };
+   char path[COBALT_PATH_MAX];
+   struct stat st;
+   bool present = false;
+   for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+      if (cobalt_user_path(path, sizeof(path), NAMES[i])) {
+         errno = 0;
+         present = stat(path, &st) == 0 || errno != ENOENT || present;
+      }
+   }
+   if (!present) {
+      return false;
+   }
+   static cobalt_stored_session probe;
+   const bool readable = cobalt_session_store_load(&probe);
+   wipe(&probe, sizeof(probe));
+   return !readable;
+}
+
 bool
 cobalt_session_store_clear(void)
 {
-   return clear_own(cobalt_userdata_key_seals_legacy());
+   const bool keep_key = cobalt_userdata_key_seals_legacy();
+   /* Every automatic failure comes through here, and what cannot be read cannot
+    * be shown to be this sign-in's to erase. */
+   if (holds_unreadable_session()) {
+      static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE,
+                                           DEVICE_KEY_FILE };
+      return cobalt_userdata_keep_aside(NAMES, keep_key ? 2 : 3);
+   }
+   return clear_own(keep_key);
 }
 
 /* The older sign-in in the data directory, once proven this user's. */
@@ -734,7 +766,10 @@ sign_out_result(cobalt_legacy_signin legacy, bool ok)
    if (legacy == COBALT_LEGACY_UNSAFE) {
       return COBALT_SIGN_OUT_LEGACY_UNSAFE;
    }
-   return legacy == COBALT_LEGACY_HELD ? COBALT_SIGN_OUT_LEGACY_HELD : COBALT_SIGN_OUT_DONE;
+   /* What was kept aside is still on the card, and is said the same way. */
+   return legacy == COBALT_LEGACY_HELD || cobalt_userdata_has_kept()
+             ? COBALT_SIGN_OUT_LEGACY_HELD
+             : COBALT_SIGN_OUT_DONE;
 }
 
 cobalt_sign_out_result
