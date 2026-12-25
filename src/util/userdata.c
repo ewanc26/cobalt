@@ -986,7 +986,7 @@ quarantine(void)
       profile_path(path, sizeof(path), s_profile, REFUSED_MARK) &&
       make_mark(path);
    if (!all || !mine) {
-      COBALT_LOGW("userdata: the older sign-in could not be marked as held");
+      COBALT_LOGW("userdata: the older files could not be marked as held");
    }
    return all && mine;
 }
