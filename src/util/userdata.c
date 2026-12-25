@@ -655,19 +655,19 @@ adopt_older_files(uint32_t user_id, int profile)
    /* A sign-in of this user's own stands; an older one must not take its place
     * if theirs is later cleared. */
    const int over = mark_state(SIGNIN_OVER_MARK);
-   const bool unchanged = signin_unchanged() == 1;
+   const int same = signin_unchanged();
    const bool replaced = over == 0 && has_own_signin() && signin_waiting();
    if (replaced && !refuse_mine()) {
       COBALT_LOGW("userdata: the replaced older sign-in could not be marked");
-      s_may_return = unchanged;
+      s_may_return = same != 0; /* unreadable may yet turn out unchanged */
    }
-   /* Written since it was claimed, or unreadable: not known to be this user's,
-    * so it is neither moved nor counted as dealt with. */
-   const bool changed = over == 0 && !unchanged;
-   const bool no_signin = over != 0 || changed || replaced || refused();
+   /* Written since it was claimed, or unreadable: someone else may have been
+    * using an older build, so nothing is moved, drafts and queue included. */
+   const bool changed = over == 0 && same != 1;
+   const bool no_signin = over != 0 || replaced || refused();
    bool all = true;
    for (size_t i = 0; i < PERSONAL_COUNT; i++) {
-      if (no_signin && is_signin(PERSONAL_FILES[i])) {
+      if (changed || (no_signin && is_signin(PERSONAL_FILES[i]))) {
          char from[COBALT_PATH_MAX];
          /* Once it is over, what is there is not this take-over's business. */
          if (over != 1 &&
@@ -764,7 +764,7 @@ cobalt_userdata_supersede_legacy(void)
       if (cobalt_data_path(path, sizeof(path), NAMES[i]) && !absent(path)) {
          if (!refuse_mine()) {
             COBALT_LOGW("userdata: the replaced older sign-in could not be marked");
-            s_may_return = signin_unchanged() == 1;
+            s_may_return = signin_unchanged() != 0;
          }
          cobalt_userdata_refresh_held();
          return;
