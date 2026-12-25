@@ -6125,6 +6125,104 @@ test_userdata_files_written_after_claim(const char *root)
    CHECK(!have_file(dir, "users/legacy-claim"));
 }
 
+/* A card that takes every record but the claim itself. */
+static int
+no_claim_rename(const char *from, const char *to)
+{
+   const size_t n = strlen(to);
+   return n >= 13 && strcmp(to + n - 13, "/legacy-claim") == 0 ? -1
+                                                            : rename(from, to);
+}
+
+static void
+test_userdata_unclaimed_files_held(const char *root)
+{
+   begin("per-user storage: older files no one could claim are held");
+   char dir[512];
+   char path[1024];
+   char name[32];
+   static const char *const FILES[] = { "settings.dat", "queue.dat",
+                                        "queue.dat.bad", "drafts.dat",
+                                        "drafts.dat.bad", "postlang.txt" };
+
+   /* Each file, with the record or the claim failing to be written, and with a
+    * claim that cannot be read. No older sign-in is there. */
+   for (int i = 0; i < 6; i++) {
+      for (int how = 0; how < 3; how++) {
+         snprintf(name, sizeof(name), "unclaimed-%d-%d", i, how);
+         fresh_userdata_root(root, name, dir, sizeof(dir));
+         put_file(dir, FILES[i], "left by an older build");
+         snprintf(path, sizeof(path), "%s/users", dir);
+         (void) mkdir(path, 0700);
+         if (how == 0) {
+            snprintf(path, sizeof(path), "%s/users/legacy-claim-files", dir);
+            CHECK(mkdir(path, 0700) == 0);
+            put_file(dir, "users/legacy-claim-files/in-the-way", "");
+         } else if (how == 1) {
+            cobalt_userdata_set_record_rename_for_test(no_claim_rename);
+         } else {
+            put_file(dir, "users/legacy-claim", "not a claim");
+         }
+         CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+         CHECK(cobalt_userdata_legacy_files_held());
+         CHECK(!cobalt_userdata_legacy_held());
+
+         /* The card is well again, and someone else starts. */
+         cobalt_userdata_set_record_rename_for_test(NULL);
+         if (how == 0) {
+            snprintf(path, sizeof(path), "%s/users/legacy-claim-files/in-the-way",
+                     dir);
+            CHECK(remove(path) == 0);
+            snprintf(path, sizeof(path), "%s/users/legacy-claim-files", dir);
+            (void) rmdir(path);
+         } else if (how == 2) {
+            snprintf(path, sizeof(path), "%s/users/legacy-claim", dir);
+            CHECK(remove(path) == 0);
+         }
+         for (int user = 0; user < 2; user++) {
+            CHECK(cobalt_userdata_init(user ? TEST_USER_A : TEST_USER_B) ==
+                  COBALT_USERDATA_READY);
+            CHECK(cobalt_userdata_legacy_files_held());
+            CHECK(reads_as(dir, FILES[i], "left by an older build"));
+            CHECK(!have_file(dir, "users/legacy-claim"));
+         }
+
+         /* By hand, as the README says, they come back. */
+         snprintf(path, sizeof(path), "%s/users/legacy-quarantine", dir);
+         CHECK(rmdir(path) == 0);
+         for (int k = 0; k < 2; k++) {
+            snprintf(path, sizeof(path), "%s/users/%d/legacy-refused", dir, k);
+            (void) rmdir(path);
+         }
+         CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+         CHECK(!have_file(dir, FILES[i]));
+         CHECK(!cobalt_userdata_legacy_files_held());
+      }
+   }
+
+   /* With nothing older there, a failed claim holds nothing. */
+   fresh_userdata_root(root, "unclaimed-none", dir, sizeof(dir));
+   cobalt_userdata_set_record_rename_for_test(no_claim_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_record_rename_for_test(NULL);
+   CHECK(!cobalt_userdata_legacy_files_held());
+   CHECK(!have_file(dir, "users/legacy-quarantine"));
+   snprintf(path, sizeof(path), "%s/users/legacy-quarantine", dir);
+   struct stat st;
+   CHECK(stat(path, &st) != 0);
+
+   /* A mark that cannot be written either: still said, this time round. */
+   fresh_userdata_root(root, "unclaimed-nomark", dir, sizeof(dir));
+   put_file(dir, "queue.dat", "queued");
+   cobalt_userdata_set_record_rename_for_test(no_claim_rename);
+   cobalt_userdata_set_marks_fail_for_test(true);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_marks_fail_for_test(false);
+   cobalt_userdata_set_record_rename_for_test(NULL);
+   CHECK(cobalt_userdata_legacy_files_held());
+   CHECK(reads_as(dir, "queue.dat", "queued"));
+}
+
 /* The claim says who took the older files over, not who wrote them: one written
  * since is neither taken nor wiped. */
 static void
@@ -6920,6 +7018,7 @@ test_userdata(const char *root)
    test_userdata_unwritable_marks(root);
    test_userdata_files_held(root);
    test_userdata_files_written_after_claim(root);
+   test_userdata_unclaimed_files_held(root);
    test_userdata_keeps_sealing_key(root);
    test_userdata_keeps_unreadable(root);
    test_userdata_leaves_wiped(root);
