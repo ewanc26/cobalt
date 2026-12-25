@@ -250,9 +250,10 @@ $(CACERT):
 	@$(TOPDIR)/tools/fetch_cacert.sh $@ || \
 		echo "cacert ... WARNING: no trust store bundled — HTTPS will fail on console"
 
+# Asked for by name, so a failed fetch is an error. The script only replaces the
+# bundle once the new one has passed its checks.
 cacert:
-	@rm -f $(CACERT)
-	@$(MAKE) --no-print-directory $(CACERT)
+	@$(TOPDIR)/tools/fetch_cacert.sh $(CACERT)
 
 #---------------------------------------------------------------------------------
 clean:

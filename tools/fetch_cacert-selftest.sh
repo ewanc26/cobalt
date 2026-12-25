@@ -82,4 +82,31 @@ check "by the count taken after trimming" grep -q "refusing to install a bundle"
 check "keeping the previous bundle" grep -qx "previous bundle" "$tmp/out.pem"
 check "and listing nothing as missing" not grep -q "not in the source" "$tmp/log"
 
+# `make cacert` over a good bundle. The console toolchain is only needed for the
+# Makefile to load, so an empty rules file stands in for it.
+mkdir -p "$tmp/dkp/wut/share" && : > "$tmp/dkp/wut/share/wut_rules"
+make_cacert() { # source
+    SRC_PEM=$1 PATH="$tmp:$PATH" make -C "$here/.." cacert \
+        DEVKITPRO="$tmp/dkp" DEVKITPPC="$tmp/dkp" CACERT="$tmp/out.pem" > "$tmp/log" 2>&1
+}
+
+check "make cacert writes a bundle" make_cacert "$tmp/all.pem"
+check "with the wanted roots" certs "$total"
+cp "$tmp/out.pem" "$tmp/good.pem"
+check "make cacert fails when the download fails" not make_cacert "$tmp/no-such-file"
+check "and the previous bundle survives" cmp -s "$tmp/out.pem" "$tmp/good.pem"
+check "make cacert fails when the source is refused" not make_cacert "$tmp/few.pem"
+check "and the previous bundle still survives" cmp -s "$tmp/out.pem" "$tmp/good.pem"
+check "make cacert replaces it once a good source is back" make_cacert "$tmp/short.pem"
+check "with the new roots" certs "$((total - 2))"
+
+# A system store has no name labels above its certificates.
+awk 'BEGIN { for (i = 0; i < 60; i++) printf "-----BEGIN CERTIFICATE-----\nbody %d\n-----END CERTIFICATE-----\n", i }' > "$tmp/system.pem"
+system_store() {
+    COBALT_CACERT_SYSTEM_STORE=$1 COBALT_CACERT_SOURCE=system \
+        sh "$here/fetch_cacert.sh" "$tmp/out.pem" > "$tmp/log" 2>&1
+}
+check "a system store is accepted" system_store "$tmp/system.pem"
+check "and kept whole" cmp -s "$tmp/out.pem" "$tmp/system.pem"
+
 [ "$bad" -eq 0 ] && echo "all fetch_cacert selftests passed" || exit 1
