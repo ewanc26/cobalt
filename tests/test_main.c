@@ -6129,6 +6129,8 @@ test_userdata_keeps_unreadable(const char *root)
    CHECK(stat(path, &st) == 0);
 
    /* A folder holding only what was kept is still somebody's. */
+   snprintf(path, sizeof(path), "%s/users/0/session.dat.tmp", dir);
+   CHECK(chmod(path, 0600) == 0 && remove(path) == 0);
    snprintf(path, sizeof(path), "%s/users/0/owner", dir);
    CHECK(remove(path) == 0);
    CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);

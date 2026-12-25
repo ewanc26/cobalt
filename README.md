@@ -244,8 +244,8 @@ cannot read or write that record, it does not guess: the older files stay where
 they are, nobody is signed in with the older sign-in, and signing out leaves it
 alone. The older settings, drafts and queued posts stay behind with it.
 Diagnostics shows `older sign-in held` on the Profile row. The same applies if the
-card cannot be read while the older files are first being taken over, and a later
-start does not try again by itself.
+older sign-in cannot be read while Cobalt is recording who takes it over, and a
+later start does not try again by itself.
 
 Cobalt also holds them if a sign-in file has been written since it noted who
 takes the older files over, for example by someone using an earlier version
@@ -285,17 +285,18 @@ Delete any `session.dat.tmp` there that did not come from your copy,
 then start Cobalt again. If it still cannot be read, do the same with the
 `device.key` from the top of your copy.
 
-Cobalt does not erase a saved session it cannot read, and does not write over
-one. It moves it, with its key, into a `kept-<number>` folder inside
+When no saved session can be read, Cobalt does not erase what is there or write
+over it, unless you sign out. It moves it, with its key, into a `kept-<number>` folder inside
 `users/<n>/`; a key it has to set aside goes there too. That includes an
 unfinished save (`session.dat.tmp`), and on a card that will not rename, the
 files are copied there and the originals removed, not written over. Signing out leaves those
-folders alone and says so while one holds a session. Delete them by hand once you
+folders alone and says so while one holds a session, unless it has another
+warning to give. Delete them by hand once you
 no longer need them. If power is lost while files are being moved, a key and its
 session can end up in two different folders, so keep them all. There is room for eight; after that Cobalt will not save a
 new sign-in over an unreadable one until you have deleted some.
 
-To discard them instead, delete these from `sd:/wiiu/apps/cobalt/`, where they
+To discard the older files instead of recovering them, delete these from `sd:/wiiu/apps/cobalt/`, where they
 exist: `session.dat`, `session.dat.tmp`, `device.key`, `settings.dat`,
 `queue.dat`, `queue.dat.bad`, `drafts.dat`, `drafts.dat.bad` and `postlang.txt`.
 
@@ -321,7 +322,9 @@ against someone who reads the SD card, and the console's user IDs are only
 unique on one console, so do not treat a card moved between consoles as keeping
 people apart.
 
-Signing out overwrites your session and key before removing them. It does so even if the session cannot be read or all eight `kept-` folders
+Signing out overwrites your session and key before removing them. The key
+stays only if an older sign-in still waiting on the card may need it, and Cobalt
+then says that something is held. It does so even if the session cannot be read or all eight `kept-` folders
 are full: a sign-out that kept it would not be one. Folders kept earlier are left
 alone.
 
