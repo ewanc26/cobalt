@@ -14,7 +14,8 @@
 #define OWNER_FILE "owner"
 /* Who adopts the older files, and whether that has finished. Two files, each
  * written once and never replaced, so there is no moment at which an
- * interrupted rewrite could leave the claim looking unmade. */
+ * interrupted rewrite could leave the claim looking unmade. The record of the
+ * other files, below, is replaced only while there is no claim. */
 #define CLAIM_FILE USERS_DIR "/legacy-claim"
 /* What the drafts, queue and settings held when the claim was made. */
 #define FILES_PRINT_FILE USERS_DIR "/legacy-claim-files"
@@ -340,6 +341,12 @@ file_changed(size_t i)
    char path[COBALT_PATH_MAX];
    if (is_signin(PERSONAL_FILES[i]) ||
        !cobalt_data_path(path, sizeof(path), PERSONAL_FILES[i]) || absent(path)) {
+      return false;
+   }
+   /* The user's own copy wins, so the older one is not wanted either way. */
+   char own[COBALT_PATH_MAX];
+   if (profile_path(own, sizeof(own), s_profile, PERSONAL_FILES[i]) &&
+       !absent(own)) {
       return false;
    }
    files_print then = { 0 };
