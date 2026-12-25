@@ -6052,24 +6052,43 @@ test_userdata_keeps_unreadable(const char *root)
    CHECK(same_bytes(dir, "users/0/kept-0/device.key", key, shared_size));
    CHECK(reads_as(dir, "users/0/kept-0/session.dat", "cannot be read"));
 
-   /* A copy that fails leaves everything where it was, and uses no folder. */
+   /* A move that fails puts back what had moved, and uses no folder. */
    fresh_userdata_root(root, "kept-fail", dir, sizeof(dir));
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
    put_file(dir, "users/0/session.dat", "cannot be read");
    put_file(dir, "users/0/device.key", "a key");
+   put_file(dir, "users/0/session.dat.tmp", "nor this");
    snprintf(path, sizeof(path), "%s/users/0/session.dat.tmp", dir);
-   CHECK(mkdir(path, 0777) == 0);
+   CHECK(chmod(path, 0000) == 0);
+   s_refuse_name = "session.dat.tmp";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
    CHECK(!cobalt_session_store_clear());
    CHECK(reads_as(dir, "users/0/session.dat", "cannot be read"));
    CHECK(reads_as(dir, "users/0/device.key", "a key"));
-   snprintf(path, sizeof(path), "%s/users/0/kept-0", dir);
    struct stat st;
+   CHECK(stat(path, &st) == 0); /* unreadable, so not have_file() */
+   snprintf(path, sizeof(path), "%s/users/0/kept-0", dir);
    CHECK(stat(path, &st) != 0);
 
-   /* A folder holding only what was kept is still somebody's. */
-   snprintf(path, sizeof(path), "%s/users/0/session.dat.tmp", dir);
-   CHECK(rmdir(path) == 0);
+   /* One that cannot be read is still moved where the card will rename it. */
+   cobalt_userdata_set_rename_for_test(NULL);
    CHECK(cobalt_session_store_clear());
+   snprintf(path, sizeof(path), "%s/users/0/kept-0/session.dat.tmp", dir);
+   CHECK(stat(path, &st) == 0);
+   CHECK(reads_as(dir, "users/0/kept-0/device.key", "a key"));
+
+   /* And a card that will not rename has it copied. */
+   put_file(dir, "users/0/session.dat", "cannot be read either");
+   put_file(dir, "users/0/device.key", "another key");
+   s_refuse_name = "session.dat";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_session_store_clear());
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(reads_as(dir, "users/0/kept-1/session.dat", "cannot be read either"));
+   CHECK(reads_as(dir, "users/0/kept-1/device.key", "another key"));
+   CHECK(!have_file(dir, "users/0/session.dat"));
+
+   /* A folder holding only what was kept is still somebody's. */
    snprintf(path, sizeof(path), "%s/users/0/owner", dir);
    CHECK(remove(path) == 0);
    CHECK(cobalt_userdata_init(TEST_USER_B) == COBALT_USERDATA_READY);

@@ -527,10 +527,13 @@ holds_unreadable_session(void)
 static bool
 keep_unreadable(bool keep_key)
 {
-   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE,
-                                        DEVICE_KEY_FILE };
-   return cobalt_userdata_keep_aside(NAMES, keep_key ? 2 : 3,
-                                    keep_key ? DEVICE_KEY_FILE : NULL);
+   /* The key first: a power cut part way then leaves a session that cannot be
+    * read, which is kept in turn, never a lone key for the next clear. */
+   static const char *const WITH_KEY[] = { DEVICE_KEY_FILE, SESSION_FILE,
+                                           SESSION_TMP_FILE };
+   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE };
+   return keep_key ? cobalt_userdata_keep_aside(NAMES, 2, DEVICE_KEY_FILE)
+                   : cobalt_userdata_keep_aside(WITH_KEY, 3, NULL);
 }
 
 /* --- public API --- */
