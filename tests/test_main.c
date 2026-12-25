@@ -5980,6 +5980,21 @@ same_bytes(const char *dir, const char *rel, const char *bytes, long n)
    return n > 0 && slurp(dir, rel, now) == n && memcmp(now, bytes, (size_t) n) == 0;
 }
 
+/* The unfinished save will not move, and the session will not move back. */
+static int
+refusing_return(const char *from, const char *to)
+{
+   const size_t n = strlen(from);
+   static const char *const REFUSED[] = { "session.dat.tmp", "kept-0/session.dat" };
+   for (int i = 0; i < 2; i++) {
+      const size_t m = strlen(REFUSED[i]);
+      if (n >= m && strcmp(from + n - m, REFUSED[i]) == 0) {
+         return -1;
+      }
+   }
+   return rename(from, to);
+}
+
 /* A recovery that picks up the wrong key: nothing it moved may be erased. */
 static void
 test_userdata_keeps_unreadable(const char *root)
@@ -6087,6 +6102,26 @@ test_userdata_keeps_unreadable(const char *root)
    CHECK(reads_as(dir, "users/0/kept-1/session.dat", "cannot be read either"));
    CHECK(reads_as(dir, "users/0/kept-1/device.key", "another key"));
    CHECK(!have_file(dir, "users/0/session.dat"));
+
+   /* A restore that fails stops there: the key does not go back without its
+    * session, for a later sign-out to erase. */
+   fresh_userdata_root(root, "kept-stuck", dir, sizeof(dir));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   put_file(dir, "users/0/session.dat", "cannot be read");
+   put_file(dir, "users/0/device.key", "a key");
+   put_file(dir, "users/0/session.dat.tmp", "nor this");
+   char stuck[1024];
+   snprintf(stuck, sizeof(stuck), "%s/users/0/session.dat", dir);
+   CHECK(chmod(stuck, 0000) == 0);
+   snprintf(path, sizeof(path), "%s/users/0/session.dat.tmp", dir);
+   CHECK(chmod(path, 0000) == 0);
+   cobalt_userdata_set_rename_for_test(refusing_return);
+   CHECK(!cobalt_session_store_clear());
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(!have_file(dir, "users/0/device.key"));
+   CHECK(reads_as(dir, "users/0/kept-0/device.key", "a key"));
+   snprintf(path, sizeof(path), "%s/users/0/kept-0/session.dat", dir);
+   CHECK(stat(path, &st) == 0);
 
    /* A folder holding only what was kept is still somebody's. */
    snprintf(path, sizeof(path), "%s/users/0/owner", dir);

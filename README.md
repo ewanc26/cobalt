@@ -287,7 +287,8 @@ Cobalt does not erase a saved session it cannot read, and does not write over
 one. It moves it, with its key, into a `kept-<number>` folder inside
 `users/<n>/`; a key it has to set aside goes there too. Signing out leaves those
 folders alone and says so while one holds a session. Delete them by hand once you
-no longer need them. There is room for eight; after that Cobalt will not save a
+no longer need them. If power is lost while files are being moved, a key and its
+session can end up in two different folders, so keep them all. There is room for eight; after that Cobalt will not save a
 new sign-in over an unreadable one until you have deleted some.
 
 To discard them instead, delete these from `sd:/wiiu/apps/cobalt/`, where they
