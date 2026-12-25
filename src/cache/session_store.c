@@ -242,6 +242,8 @@ device_key(unsigned char key[DEVICE_KEY_SIZE], bool create, bool must)
          f = fopen(path, "wb");
          if (f) {
             fclose(f);
+         } else {
+            COBALT_LOGW("session store: could not empty %s", path);
          }
       }
       wipe(key, DEVICE_KEY_SIZE);
@@ -585,7 +587,7 @@ swap_in(const char *tmp, const char *path, bool must)
  * temporary one, which must then not be written over.
  */
 static bool
-recover_interrupted_swap(void)
+recover_interrupted_swap(bool must)
 {
    char path[COBALT_PATH_MAX];
    char tmp[COBALT_PATH_MAX];
@@ -602,7 +604,7 @@ recover_interrupted_swap(void)
    static cobalt_stored_session probe;
    const bool complete = read_stored(tmp, &probe);
    wipe(&probe, sizeof(probe));
-   return !complete || swap_in(tmp, path, false);
+   return !complete || swap_in(tmp, path, must);
 }
 
 /* There is a session file, and neither it nor a finished save can be read: a
@@ -702,7 +704,8 @@ reads_back(const char *path, bool zeros)
 }
 
 /* `reseal` only swaps a copy under zeros for one under a real key, and leaves
- * the file alone if it cannot, or the card does not confirm the new one. */
+ * the sign-in loading as before if it cannot, or the card does not confirm the
+ * new one. */
 static bool
 save_session(const cobalt_stored_session *session, bool reseal)
 {
@@ -733,7 +736,7 @@ save_session(const cobalt_stored_session *session, bool reseal)
 
    /* If the last swap was interrupted, the temporary file is the only good copy:
     * finish that before opening it for writing, or leave it alone. */
-   if (!recover_interrupted_swap()) {
+   if (!recover_interrupted_swap(reseal)) {
       return false;
    }
 
@@ -803,7 +806,8 @@ cobalt_session_store_load(cobalt_stored_session *out)
    }
    memset(out, 0, sizeof(*out));
 
-   recover_interrupted_swap();
+   /* A load has nothing to lose by waiting for the card. */
+   recover_interrupted_swap(true);
 
    char path[COBALT_PATH_MAX];
    char tmp[COBALT_PATH_MAX];
@@ -845,7 +849,7 @@ bool
 cobalt_session_store_reseal(void)
 {
    char path[COBALT_PATH_MAX];
-   if (!recover_interrupted_swap() ||
+   if (!recover_interrupted_swap(true) ||
        !data_file(path, sizeof(path), SESSION_FILE) ||
        cobalt_session_store_zeros_open(path) != 1) {
       return false;
@@ -856,7 +860,7 @@ cobalt_session_store_reseal(void)
                        cobalt_session_store_zeros_open(path) == 0;
    wipe(&stored, sizeof(stored));
    if (!sealed) {
-      COBALT_LOGW("session store: %s is still readable without a key", path);
+      COBALT_LOGW("session store: %s was not sealed again", path);
    }
    return sealed;
 }

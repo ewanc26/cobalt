@@ -322,15 +322,14 @@ static const unsigned char SEALED[] = {
 static long slurp(const char *dir, const char *rel, char *out);
 static void spill(const char *dir, const char *rel, const char *bytes, long n);
 
-/* An erase cut short leaves a key of zeros, which anyone could use. */
-/* Fails the fsync() numbered `fsync_fails_from` and, unless only that one, every
- * later one. */
 static int rename_fails(const char *from, const char *to);
 
 static int fsync_calls;
 static int fsync_fails_from;
 static bool fsync_fails_once;
 
+/* Fails the fsync() numbered `fsync_fails_from` and, unless only that one, every
+ * later one. */
 static int
 failing_fsync(int fd)
 {
@@ -404,6 +403,17 @@ test_session_store_unflushed_reseal(const char *root)
    CHECK(!cobalt_session_store_reseal());
    CHECK(fsync_calls == 4);
    CHECK(access(tmp_path, F_OK) == 0);
+   /* Loading, and trying again, do not give it up while the card is so. */
+   for (int again = 0; again < 2; again++) {
+      CHECK(cobalt_session_store_load(&read));
+      CHECK(strcmp(read.refresh_jwt, written.refresh_jwt) == 0);
+      CHECK(!cobalt_session_store_reseal());
+      CHECK(access(tmp_path, F_OK) == 0);
+   }
+   /* A save still finishes, keeping what it was given. */
+   fail_fsync(1, false);
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(cobalt_session_store_load(&read));
    cobalt_session_store_set_fsync_for_test(NULL);
    cobalt_session_store_set_rename_for_test(NULL);
    CHECK(cobalt_session_store_load(&read));
@@ -425,6 +435,7 @@ test_session_store_unflushed_reseal(const char *root)
    CHECK(cobalt_session_store_clear());
 }
 
+/* An erase cut short leaves a key of zeros, which anyone could use. */
 static void
 test_session_store_zeroed_key(const char *root)
 {
