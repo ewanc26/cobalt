@@ -86,6 +86,7 @@ static bool s_claim_failed = false;
 static bool s_marks_fail = false;
 static bool s_may_return = false;
 static int (*s_rename)(const char *, const char *) = NULL;
+static int (*s_record_rename)(const char *, const char *) = NULL;
 
 static bool
 exists(const char *path)
@@ -163,7 +164,8 @@ write_whole_file(const char *path, const char *text)
    if (fclose(f) != 0) {
       ok = false;
    }
-   int (*move)(const char *, const char *) = s_rename ? s_rename : rename;
+   int (*move)(const char *, const char *) =
+      s_record_rename ? s_record_rename : rename;
    if (!ok || move(tmp, path) != 0) {
       remove(tmp);
       return false;
@@ -1310,6 +1312,12 @@ cobalt_user_path(char *out, size_t out_size, const char *rel)
       return false;
    }
    return profile_path(out, out_size, s_profile, rel);
+}
+
+void
+cobalt_userdata_set_record_rename_for_test(int (*fn)(const char *, const char *))
+{
+   s_record_rename = fn;
 }
 
 void
