@@ -172,9 +172,9 @@ flush_to_card(FILE *f, bool must)
    if (fflush(f) != 0) {
       return false;
    }
-   if (fsync_fn(fileno(f)) != 0 && must) {
+   if (fsync_fn(fileno(f)) != 0) {
       COBALT_LOGW("session store: the card did not confirm a write");
-      return false;
+      return !must;
    }
    return true;
 }
@@ -860,7 +860,7 @@ cobalt_session_store_reseal(void)
                        cobalt_session_store_zeros_open(path) == 0;
    wipe(&stored, sizeof(stored));
    if (!sealed) {
-      COBALT_LOGW("session store: %s was not sealed again", path);
+      COBALT_LOGW("session store: sealing %s again was not confirmed", path);
    }
    return sealed;
 }
