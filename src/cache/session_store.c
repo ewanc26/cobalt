@@ -135,13 +135,23 @@ random_bytes(unsigned char *out, size_t len, const char *purpose)
 
 /* --- device key --- */
 
+/* A session or unfinished save is there, readable or not. */
 static bool
 has_session_file(void)
 {
+   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE };
    char path[COBALT_PATH_MAX];
    struct stat st;
-   return (data_file(path, sizeof(path), SESSION_FILE) && stat(path, &st) == 0) ||
-          (data_file(path, sizeof(path), SESSION_TMP_FILE) && stat(path, &st) == 0);
+   bool present = false;
+   for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+      if (data_file(path, sizeof(path), NAMES[i])) {
+         errno = 0;
+         /* A directory in the way holds no sign-in. */
+         present = (stat(path, &st) == 0 ? S_ISREG(st.st_mode) : errno != ENOENT) ||
+                   present;
+      }
+   }
+   return present;
 }
 
 /* Load the per-installation key, creating it on first use. */
@@ -168,7 +178,8 @@ device_key(unsigned char key[DEVICE_KEY_SIZE], bool create)
       for (size_t i = 0; exact && i < DEVICE_KEY_SIZE; i++) {
          any |= key[i];
       }
-      if (exact && (!create || any != 0 || has_session_file())) {
+      if (exact && (!create || any != 0 || has_session_file() ||
+                    cobalt_userdata_key_seals_legacy())) {
          return true;
       }
       COBALT_LOGW("session store: %s is not a usable %d-byte key", path,
@@ -518,19 +529,7 @@ recover_interrupted_swap(void)
 static bool
 holds_unreadable_session(void)
 {
-   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE };
-   char path[COBALT_PATH_MAX];
-   struct stat st;
-   bool present = false;
-   for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
-      if (cobalt_user_path(path, sizeof(path), NAMES[i])) {
-         errno = 0;
-         /* A directory in the way holds no sign-in. */
-         present = (stat(path, &st) == 0 ? S_ISREG(st.st_mode) : errno != ENOENT) ||
-                   present;
-      }
-   }
-   if (!present) {
+   if (!has_session_file()) {
       return false;
    }
    static cobalt_stored_session probe;
