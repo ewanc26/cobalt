@@ -78,6 +78,7 @@ check "and the previous bundle is still kept" grep -qx "previous bundle" "$tmp/o
 { head -3 "$tmp/names"; cat "$tmp/padding"; } > "$tmp/thin"
 source_of "$tmp/thin" > "$tmp/thin.pem"
 check "a source with too few wanted roots is refused" not run "$tmp/thin.pem"
+check "by the count taken after trimming" grep -q "refusing to install a bundle" "$tmp/log"
 check "keeping the previous bundle" grep -qx "previous bundle" "$tmp/out.pem"
 check "and listing nothing as missing" not grep -q "not in the source" "$tmp/log"
 
