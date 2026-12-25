@@ -74,4 +74,11 @@ source_of "$tmp/cut" > "$tmp/cut.pem"
 check "a source cut off part-way is refused" not run "$tmp/cut.pem"
 check "and the previous bundle is still kept" grep -qx "previous bundle" "$tmp/out.pem"
 
+# Big enough to pass the source count, with too few of the wanted roots.
+{ head -3 "$tmp/names"; cat "$tmp/padding"; } > "$tmp/thin"
+source_of "$tmp/thin" > "$tmp/thin.pem"
+check "a source with too few wanted roots is refused" not run "$tmp/thin.pem"
+check "keeping the previous bundle" grep -qx "previous bundle" "$tmp/out.pem"
+check "and listing nothing as missing" not grep -q "not in the source" "$tmp/log"
+
 [ "$bad" -eq 0 ] && echo "all fetch_cacert selftests passed" || exit 1

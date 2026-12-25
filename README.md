@@ -423,12 +423,14 @@ on every connection is slow on a Wii U. A listed root that Mozilla has dropped
 is left out, and the script names it when it fetches the set.
 
 For a server whose certificates come from somewhere else, keep Mozilla's whole
-set. A bundle already fetched is reused, so fetch it again and then rebuild:
+set. A bundle already fetched is reused, so fetch it again and then rebuild.
+Set the variable on both commands: if the first cannot fetch, the second tries
+again.
 
 ```sh
 make clean
 COBALT_CACERT_FULL=1 make cacert
-make
+COBALT_CACERT_FULL=1 make
 ```
 
 HTTPS goes over TLS 1.2, using devkitPro's curl and mbedTLS (2.28.8 when last
