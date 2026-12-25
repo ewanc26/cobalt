@@ -6051,6 +6051,17 @@ test_userdata_files_written_after_claim(const char *root)
    CHECK(!have_file(dir, "users/0/queue.dat"));
    CHECK(have_file(dir, "users/0/drafts.dat"));
 
+   /* Where the user has their own by now, the older one is simply not wanted:
+    * it is not held, and the take-over finishes. */
+   file_still_waiting(root, "own-copy", "settings.dat", dir, sizeof(dir));
+   put_file(dir, "users/0/settings.dat", "mine");
+   put_file(dir, "settings.dat", "someone else's since");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(reads_as(dir, "users/0/settings.dat", "mine"));
+   CHECK(reads_as(dir, "settings.dat", "someone else's since"));
+   CHECK(!cobalt_userdata_legacy_files_held());
+   CHECK(have_file(dir, "users/legacy-done"));
+
    /* Zeros at the front mean a wiped sign-in, not a wiped draft. */
    file_still_waiting(root, "zero-front", "drafts.dat", dir, sizeof(dir));
    static const char FRONT[32] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
