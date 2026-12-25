@@ -5805,6 +5805,11 @@ test_userdata_rewritten_after_claim(const char *root)
    CHECK(!have_file(dir, "users/legacy-claim"));
    CHECK(cobalt_userdata_legacy_held());
    CHECK(older_intact(dir));
+   /* A later start, with the card reading again, does not take it over. */
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!cobalt_session_store_exists());
+   CHECK(cobalt_userdata_legacy_held());
+   CHECK(older_intact(dir));
 }
 
 /* Marks that will not write, on a sign-in proven to be this user's. */
@@ -6175,6 +6180,41 @@ test_userdata_leaves_wiped(const char *root)
    CHECK(!have_file(dir, "session.dat"));
 }
 
+/* A card that will not rename, and a save cut short. */
+static void
+test_userdata_leftovers(const char *root)
+{
+   begin("per-user storage: what cards and power cuts leave behind");
+   char dir[512];
+   char path[1024];
+   char shadow[1024];
+
+   /* Where the card will not rename, keeping one aside copies it and removes
+    * the original: the original is never written over. */
+   fresh_userdata_root(root, "no-rename", dir, sizeof(dir));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   put_file(dir, "users/0/session.dat", "cannot be read");
+   snprintf(path, sizeof(path), "%s/users/0/session.dat", dir);
+   snprintf(shadow, sizeof(shadow), "%s/shadow", dir);
+   CHECK(link(path, shadow) == 0); /* a second name for the same bytes */
+   s_refuse_name = "session.dat";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   sign_in("fresh.test");
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(reads_as(dir, "users/0/kept-0/session.dat", "cannot be read"));
+   CHECK(reads_as(dir, "shadow", "cannot be read"));
+   CHECK(signed_in_as("fresh.test"));
+
+   /* An unfinished save with no session is kept, and sign-out says so. */
+   fresh_userdata_root(root, "tmp-only", dir, sizeof(dir));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   put_file(dir, "users/0/session.dat.tmp", "half a save");
+   sign_in("fresh.test");
+   CHECK(reads_as(dir, "users/0/kept-0/session.dat.tmp", "half a save"));
+   CHECK(cobalt_session_store_sign_out() == COBALT_SIGN_OUT_KEPT);
+   CHECK(have_file(dir, "users/0/kept-0/session.dat.tmp"));
+}
+
 /* Keeping one through a sign-out would leave the user not signed out. */
 static void
 test_userdata_signout_erases_unreadable(const char *root)
@@ -6227,6 +6267,7 @@ test_userdata(const char *root)
    test_userdata_keeps_sealing_key(root);
    test_userdata_keeps_unreadable(root);
    test_userdata_leaves_wiped(root);
+   test_userdata_leftovers(root);
    test_userdata_signout_erases_unreadable(root);
 
    /* Back to the directory and user the other tests use. */
