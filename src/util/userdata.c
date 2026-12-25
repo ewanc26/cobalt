@@ -251,6 +251,14 @@ has_personal_files(int profile)
          return true;
       }
    }
+   /* So is one holding only what was kept aside. */
+   for (int k = 0; k < 8; k++) {
+      char rel[16];
+      snprintf(rel, sizeof(rel), "kept-%d", k);
+      if (profile_path(path, sizeof(path), profile, rel) && exists(path)) {
+         return true;
+      }
+   }
    return false;
 }
 
@@ -314,15 +322,52 @@ find_profile(uint32_t user_id)
 
 #define KEPT_MAX 8
 
+/* A complete copy of `from`, or false. */
+static bool
+copy_file(const char *from, const char *to)
+{
+   FILE *in = fopen(from, "rb");
+   if (!in) {
+      return false;
+   }
+   FILE *out = fopen(to, "wb");
+   if (!out) {
+      fclose(in);
+      return false;
+   }
+   unsigned char buf[256];
+   size_t n;
+   bool ok = true;
+   while (ok && (n = fread(buf, 1, sizeof(buf), in)) > 0) {
+      ok = fwrite(buf, 1, n, out) == n;
+   }
+   ok = ok && !ferror(in) && fflush(out) == 0;
+   if (ok) {
+      (void) fsync(fileno(out));
+   }
+   fclose(in);
+   ok = fclose(out) == 0 && ok;
+   memset(buf, 0, sizeof(buf));
+   return ok;
+}
+
+static bool
+kept_path(char *out, size_t out_size, int k, const char *name)
+{
+   char rel[64];
+   snprintf(rel, sizeof(rel), name ? "kept-%d/%s" : "kept-%d", k, name);
+   return profile_path(out, out_size, s_profile, rel);
+}
+
 bool
-cobalt_userdata_keep_aside(const char *const *names, size_t count)
+cobalt_userdata_keep_aside(const char *const *names, size_t count,
+                           const char *copy_only)
 {
    if (s_state != COBALT_USERDATA_READY) {
       return false;
    }
    char from[COBALT_PATH_MAX];
    char to[COBALT_PATH_MAX];
-   char rel[64];
    bool any = false;
    for (size_t i = 0; i < count; i++) {
       any = (profile_path(from, sizeof(from), s_profile, names[i]) &&
@@ -335,8 +380,7 @@ cobalt_userdata_keep_aside(const char *const *names, size_t count)
     * holds. */
    int k = 0;
    for (; k < KEPT_MAX; k++) {
-      snprintf(rel, sizeof(rel), "kept-%d", k);
-      if (profile_path(to, sizeof(to), s_profile, rel) && absent(to)) {
+      if (kept_path(to, sizeof(to), k, NULL) && absent(to)) {
          break;
       }
    }
@@ -344,13 +388,32 @@ cobalt_userdata_keep_aside(const char *const *names, size_t count)
       COBALT_LOGW("userdata: nowhere to keep files aside in profile %d", s_profile);
       return false;
    }
+   /* Everything is copied before anything is taken away, so that a failure or a
+    * power cut never parts a session from its key. */
+   const size_t total = count + (copy_only ? 1 : 0);
    bool ok = true;
+   for (size_t i = 0; ok && i < total; i++) {
+      const char *name = i < count ? names[i] : copy_only;
+      ok = profile_path(from, sizeof(from), s_profile, name) &&
+           kept_path(to, sizeof(to), k, name) &&
+           (absent(from) || copy_file(from, to));
+   }
+   if (!ok) {
+      /* Only the copies just made: the originals are all still there. */
+      for (size_t i = 0; i < total; i++) {
+         if (kept_path(to, sizeof(to), k, i < count ? names[i] : copy_only)) {
+            (void) remove(to);
+         }
+      }
+      if (kept_path(to, sizeof(to), k, NULL)) {
+         (void) rmdir(to);
+      }
+      COBALT_LOGW("userdata: could not keep files aside in profile %d", s_profile);
+      return false;
+   }
    for (size_t i = 0; i < count; i++) {
-      snprintf(rel, sizeof(rel), "kept-%d/%s", k, names[i]);
       if (!profile_path(from, sizeof(from), s_profile, names[i]) ||
-          !profile_path(to, sizeof(to), s_profile, rel)) {
-         ok = false;
-      } else if (!absent(from) && rename(from, to) != 0) {
+          (!absent(from) && remove(from) != 0)) {
          ok = false;
       }
    }
@@ -410,7 +473,7 @@ move_file(const char *name, int profile)
          /* Kept, not removed: it may be the good one. rename() does not replace
           * a file on FAT, so it has to be out of the way. */
          static const char *const KEPT_KEY[] = { KEY_FILE };
-         (void) cobalt_userdata_keep_aside(KEPT_KEY, 1);
+         (void) cobalt_userdata_keep_aside(KEPT_KEY, 1, NULL);
       }
    }
    if (exists(to)) {

@@ -111,7 +111,9 @@ bool cobalt_session_store_exists(void);
 
 /*
  * Wipe this user's saved sign-in, and nothing outside their own folder. This is
- * what every automatic failure uses.
+ * what every automatic failure uses. A session that cannot be read is moved into
+ * a `kept-<k>` folder with its key instead; false if that could not be done, and
+ * then nothing was erased.
  */
 bool cobalt_session_store_clear(void);
 
@@ -119,6 +121,7 @@ typedef enum {
    COBALT_SIGN_OUT_DONE = 0,
    COBALT_SIGN_OUT_LEGACY_HELD,   /* an unverified older sign-in was left */
    COBALT_SIGN_OUT_LEGACY_UNSAFE, /* left, and it could not be marked */
+   COBALT_SIGN_OUT_KEPT,          /* a session that could not be read is kept */
    COBALT_SIGN_OUT_FAILED,        /* a file could not be erased */
 } cobalt_sign_out_result;
 

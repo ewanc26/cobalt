@@ -283,10 +283,12 @@ Delete any `session.dat.tmp` there that did not come from your copy,
 then start Cobalt again. If it still cannot be read, do the same with the
 `device.key` from the top of your copy.
 
-Cobalt does not erase a saved session it cannot read. It moves it, with its key,
-into a `kept-<number>` folder inside `users/<n>/`, and keeps a key it had to set
-aside the same way. Signing out leaves those folders alone and says that
-something was left. Delete them by hand once you no longer need them.
+Cobalt does not erase a saved session it cannot read, and does not write over
+one. It moves it, with its key, into a `kept-<number>` folder inside
+`users/<n>/`; a key it has to set aside goes there too. Signing out leaves those
+folders alone and says so while one holds a session. Delete them by hand once you
+no longer need them. There is room for eight; after that Cobalt will not save a
+new sign-in over an unreadable one until you have deleted some.
 
 To discard them instead, delete these from `sd:/wiiu/apps/cobalt/`, where they
 exist: `session.dat`, `session.dat.tmp`, `device.key`, `settings.dat`,
