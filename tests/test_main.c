@@ -5981,6 +5981,105 @@ test_userdata_files_held(const char *root)
    }
 }
 
+/* An interrupted take-over that still has `file` to move. */
+static void
+file_still_waiting(const char *root, const char *name, const char *file,
+                   char *dir, size_t dir_size)
+{
+   fresh_userdata_root(root, name, dir, dir_size);
+   make_older_signin(dir, "older.test");
+   put_file(dir, file, "as it was claimed");
+   s_refuse_name = file;
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+}
+
+static void
+test_userdata_files_written_after_claim(const char *root)
+{
+   begin("per-user storage: older files written since the claim are left alone");
+   char dir[512];
+   char path[1024];
+   char moved[64];
+   char name[32];
+   static const char *const FILES[] = { "settings.dat", "queue.dat",
+                                        "queue.dat.bad", "drafts.dat",
+                                        "drafts.dat.bad", "postlang.txt" };
+
+   for (int i = 0; i < 6; i++) {
+      snprintf(moved, sizeof(moved), "users/0/%s", FILES[i]);
+
+      /* As claimed, it moves on the next start. */
+      snprintf(name, sizeof(name), "same-%d", i);
+      file_still_waiting(root, name, FILES[i], dir, sizeof(dir));
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(reads_as(dir, moved, "as it was claimed"));
+
+      /* Written since, it stays and is reported; the sign-in is not affected. */
+      snprintf(name, sizeof(name), "written-%d", i);
+      file_still_waiting(root, name, FILES[i], dir, sizeof(dir));
+      put_file(dir, FILES[i], "someone else's since");
+      for (int again = 0; again < 2; again++) {
+         CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+         CHECK(reads_as(dir, FILES[i], "someone else's since"));
+         CHECK(!have_file(dir, moved));
+         CHECK(cobalt_userdata_legacy_files_held());
+         CHECK(signed_in_as("older.test"));
+         CHECK(!have_file(dir, "users/legacy-done"));
+      }
+      /* Put back as it was, it is the user's again. */
+      put_file(dir, FILES[i], "as it was claimed");
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(reads_as(dir, moved, "as it was claimed"));
+      CHECK(!cobalt_userdata_legacy_files_held());
+   }
+
+   /* One that was not there when the claim was made. */
+   file_still_waiting(root, "late", "drafts.dat", dir, sizeof(dir));
+   put_file(dir, "queue.dat", "queued later");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(reads_as(dir, "queue.dat", "queued later"));
+   CHECK(!have_file(dir, "users/0/queue.dat"));
+   CHECK(have_file(dir, "users/0/drafts.dat"));
+
+   /* Zeros at the front mean a wiped sign-in, not a wiped draft. */
+   file_still_waiting(root, "zero-front", "drafts.dat", dir, sizeof(dir));
+   static const char FRONT[32] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                   0, 0, 0, 0, 0, 'x' };
+   spill(dir, "drafts.dat", FRONT, sizeof(FRONT));
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!have_file(dir, "users/0/drafts.dat"));
+
+   /* With no record, or a damaged one, nothing can be shown to be unchanged. */
+   for (int i = 0; i < 2; i++) {
+      snprintf(name, sizeof(name), "no-record-%d", i);
+      file_still_waiting(root, name, "queue.dat", dir, sizeof(dir));
+      snprintf(path, sizeof(path), "%s/users/legacy-claim-files", dir);
+      CHECK(remove(path) == 0);
+      if (i) {
+         put_file(dir, "users/legacy-claim-files", "cobalt-claim-files 1 junk\n");
+      }
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(have_file(dir, "queue.dat"));
+      CHECK(cobalt_userdata_legacy_files_held());
+   }
+
+   /* A record that cannot be made: nothing is claimed. */
+   fresh_userdata_root(root, "record-fails", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "queue.dat", "queued");
+   snprintf(path, sizeof(path), "%s/users/legacy-claim-files", dir);
+   char users[1024];
+   snprintf(users, sizeof(users), "%s/users", dir);
+   (void) mkdir(users, 0700);
+   CHECK(mkdir(path, 0700) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(have_file(dir, "queue.dat"));
+   CHECK(have_file(dir, "session.dat"));
+   CHECK(!have_file(dir, "users/legacy-claim"));
+}
+
 /* The claim says who took the older files over, not who wrote them: one written
  * since is neither taken nor wiped. */
 static void
@@ -6775,6 +6874,7 @@ test_userdata(const char *root)
    test_userdata_rewritten_after_claim(root);
    test_userdata_unwritable_marks(root);
    test_userdata_files_held(root);
+   test_userdata_files_written_after_claim(root);
    test_userdata_keeps_sealing_key(root);
    test_userdata_keeps_unreadable(root);
    test_userdata_leaves_wiped(root);
