@@ -6175,6 +6175,34 @@ test_userdata_leaves_wiped(const char *root)
    CHECK(!have_file(dir, "session.dat"));
 }
 
+/* Keeping one through a sign-out would leave the user not signed out. */
+static void
+test_userdata_signout_erases_unreadable(const char *root)
+{
+   begin("per-user storage: signing out erases an unreadable session");
+   char dir[512];
+   /* With room to keep it, and with none. */
+   for (int full = 0; full < 2; full++) {
+      fresh_userdata_root(root, full ? "out-full" : "out", dir, sizeof(dir));
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      for (int i = 0; full && i < 8; i++) {
+         put_file(dir, "users/0/session.dat", "kept earlier");
+         CHECK(cobalt_session_store_clear());
+      }
+      put_file(dir, "users/0/session.dat", "cannot be read");
+      put_file(dir, "users/0/session.dat.tmp", "nor this");
+      put_file(dir, "users/0/device.key", "a key");
+      CHECK(cobalt_session_store_sign_out() ==
+            (full ? COBALT_SIGN_OUT_KEPT : COBALT_SIGN_OUT_DONE));
+      CHECK(!have_file(dir, "users/0/session.dat"));
+      CHECK(!have_file(dir, "users/0/session.dat.tmp"));
+      CHECK(!have_file(dir, "users/0/device.key"));
+      /* What was kept earlier is not touched. */
+      CHECK(have_file(dir, "users/0/kept-0/session.dat") == (full != 0));
+      CHECK(have_file(dir, "users/0/kept-7/session.dat") == (full != 0));
+   }
+}
+
 static void
 test_userdata(const char *root)
 {
@@ -6199,6 +6227,7 @@ test_userdata(const char *root)
    test_userdata_keeps_sealing_key(root);
    test_userdata_keeps_unreadable(root);
    test_userdata_leaves_wiped(root);
+   test_userdata_signout_erases_unreadable(root);
 
    /* Back to the directory and user the other tests use. */
    cobalt_test_set_root(root);

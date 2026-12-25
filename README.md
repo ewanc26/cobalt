@@ -317,7 +317,9 @@ against someone who reads the SD card, and the console's user IDs are only
 unique on one console, so do not treat a card moved between consoles as keeping
 people apart.
 
-Signing out overwrites your session and key before removing them.
+Signing out overwrites your session and key before removing them. It does so even if the session cannot be read or all eight `kept-` folders
+are full: a sign-out that kept it would not be one. Folders kept earlier are left
+alone.
 
 The session encryption is deliberately limited by the Wii U's security model:
 the homebrew environment provides no application-accessible keystore, so the
