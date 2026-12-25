@@ -33,7 +33,7 @@ URL="https://curl.se/ca/cacert.pem"
 # The Mozilla set is a little over 100 certificates; anything far below that is
 # a truncated download or an error page that happened to save successfully.
 # The trimmed bundle below keeps only the roots the AT Protocol network actually
-# chains to (about 40), so a checked bundle only needs MIN_CHECK_CERTS.
+# chains to (a few dozen), so a checked bundle only needs MIN_CHECK_CERTS.
 MIN_CERTS=50
 MIN_CHECK_CERTS=20
 
@@ -128,15 +128,21 @@ if [ "${COBALT_CACERT_FULL:-0}" != "1" ]; then
       BEGIN {
          n = split("ISRG Root X1|ISRG Root X2|DigiCert Global Root CA|DigiCert Global Root G2|DigiCert Global Root G3|DigiCert TLS RSA4096 Root G5|DigiCert TLS ECC P384 Root G5|DigiCert High Assurance EV Root CA|Amazon Root CA 1|Amazon Root CA 2|Amazon Root CA 3|Amazon Root CA 4|GTS Root R1|GTS Root R2|GTS Root R3|GTS Root R4|GlobalSign Root CA|GlobalSign Root CA - R3|GlobalSign Root CA - R6|GlobalSign ECC Root CA - R4|GlobalSign ECC Root CA - R5|USERTrust RSA Certification Authority|USERTrust ECC Certification Authority|Starfield Services Root Certificate Authority - G2|Starfield Root Certificate Authority - G2|Go Daddy Root Certificate Authority - G2|Baltimore CyberTrust Root|COMODO RSA Certification Authority|COMODO ECC Certification Authority|SSL.com Root Certification Authority RSA|SSL.com TLS RSA Root CA 2022|SSL.com TLS ECC Root CA 2022|SSL.com Root Certification Authority ECC|Microsoft RSA Root Certificate Authority 2017|Microsoft ECC Root Certificate Authority 2017|Entrust Root Certification Authority - G2|Certum Trusted Network CA|Sectigo Public Server Authentication Root R46|Sectigo Public Server Authentication Root E46", names, "|")
          for (i = 1; i <= n; i++) want[names[i]] = 1
+         total = n
       }
       { lines[++c] = $0 }
       END {
          for (i = 1; i <= c; i++) {
             if (lines[i] ~ /^=+$/ && i > 1) label = lines[i-1]
-            if (lines[i] == "-----BEGIN CERTIFICATE-----") { keep = (label in want) }
+            if (lines[i] == "-----BEGIN CERTIFICATE-----") { keep = (label in want); seen[label] = 1 }
             if (keep) print lines[i]
             if (lines[i] == "-----END CERTIFICATE-----") keep = 0
          }
+         # Mozilla does drop roots. Say which, so a server that stops verifying
+         # is not a mystery. Not an error: some are already gone.
+         for (i = 1; i <= total; i++)
+            if (!(names[i] in seen))
+               print "fetch_cacert: wanted root not in the source, so not shipped: " names[i] > "/dev/stderr"
       }' "$TMP" > "$FILTERED"
    mv "$FILTERED" "$TMP"
    MIN_CERTS=20
