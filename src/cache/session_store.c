@@ -151,6 +151,12 @@ device_key(unsigned char key[DEVICE_KEY_SIZE], bool create)
        * rather than silently keying off a prefix of something else. */
       bool exact = (read == DEVICE_KEY_SIZE) && (fgetc(f) == EOF);
       fclose(f);
+      /* All zeros is what a cut-short erase leaves, and is no key. */
+      unsigned char any = 0;
+      for (size_t i = 0; exact && i < DEVICE_KEY_SIZE; i++) {
+         any |= key[i];
+      }
+      exact = exact && any != 0;
       if (exact) {
          return true;
       }

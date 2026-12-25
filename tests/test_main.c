@@ -291,6 +291,40 @@ fill_session(cobalt_stored_session *s)
             "eyJhbGciOiJIUzI1NiJ9.REFRESHTOKENPAYLOAD.othersignature");
 }
 
+/* An erase cut short leaves a key of zeros, which anyone could use. */
+static void
+test_session_store_zeroed_key(const char *root)
+{
+   begin("a key file of zeros is not a key");
+
+   char key_path[512];
+   snprintf(key_path, sizeof(key_path), "%s/users/0/device.key", root);
+   static const unsigned char ZEROS[32];
+   /* A lone key: a session beside it would be moved aside, key and all. */
+   CHECK(cobalt_session_store_clear());
+   FILE *f = fopen(key_path, "wb");
+   CHECK(f && fwrite(ZEROS, 1, sizeof(ZEROS), f) == sizeof(ZEROS));
+   if (f) {
+      fclose(f);
+   }
+
+   cobalt_stored_session written;
+   fill_session(&written);
+   CHECK(cobalt_session_store_save(&written));
+
+   unsigned char key[32] = { 0 };
+   f = fopen(key_path, "rb");
+   CHECK(f && fread(key, 1, sizeof(key), f) == sizeof(key));
+   if (f) {
+      fclose(f);
+   }
+   CHECK(memcmp(key, ZEROS, sizeof(ZEROS)) != 0);
+   cobalt_stored_session read;
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(strcmp(read.did, written.did) == 0);
+   CHECK(cobalt_session_store_clear());
+}
+
 static void
 test_session_store_roundtrip(const char *root)
 {
@@ -6304,6 +6338,7 @@ main(int argc, char **argv)
    test_normalise_service();
    test_rng();
    test_session_store_roundtrip(root);
+   test_session_store_zeroed_key(root);
    test_session_store_clear(root);
    test_session_store_rejects_damage(root);
    test_session_store_needs_entropy();
