@@ -113,8 +113,8 @@ else
    fi
 fi
 
-# Count the source before trimming it: a download cut off part-way can still
-# hold enough wanted roots to pass the smaller count below.
+# Count the source before trimming it: a badly cut-off one can still hold enough
+# wanted roots to pass the smaller count below. A cut after this many gets by.
 count=$(grep -c -- '-----BEGIN CERTIFICATE-----' "$TMP" || true)
 if [ "${count:-0}" -lt "$MIN_CERTS" ]; then
    echo "fetch_cacert: refusing a source with only ${count:-0} certificates" >&2
