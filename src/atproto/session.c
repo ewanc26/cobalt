@@ -776,7 +776,7 @@ cobalt_session_shutdown(void)
          /* curl has no cancellation here, so this waits out whatever is on the
           * wire. Logged because it is the one place shutdown can visibly take
           * seconds. */
-         COBALT_LOGI("session: waiting for an in-flight request before exit");
+         COBALT_LOGI("session: waiting for an in-flight request before shutting down");
       }
 
       SDL_WaitThread(g_session.thread, NULL);
