@@ -67,7 +67,7 @@ if [ "${1:-}" = "--check" ]; then
 fi
 
 TMP="${OUT}.tmp.$$"
-cleanup() { rm -f "$TMP"; }
+cleanup() { rm -f "$TMP" "$TMP.f" "$TMP.m"; }
 trap cleanup EXIT INT TERM
 
 mkdir -p "$(dirname "$OUT")"
@@ -113,6 +113,15 @@ else
    fi
 fi
 
+# Count the source before trimming it: a download cut off part-way can still
+# hold enough wanted roots to pass the smaller count below.
+count=$(grep -c -- '-----BEGIN CERTIFICATE-----' "$TMP" || true)
+if [ "${count:-0}" -lt "$MIN_CERTS" ]; then
+   echo "fetch_cacert: refusing a source with only ${count:-0} certificates" >&2
+   exit 1
+fi
+MISSING=""
+
 # Trim to the roots the AT Protocol network actually chains to.
 #
 # libcurl's mbedTLS backend re-parses the whole CA file on every new
@@ -124,7 +133,8 @@ fi
 # PDS on something exotic.
 if [ "${COBALT_CACERT_FULL:-0}" != "1" ]; then
    FILTERED="${TMP}.f"
-   awk '
+   MISSING="${TMP}.m"
+   awk -v missing="$MISSING" '
       BEGIN {
          n = split("ISRG Root X1|ISRG Root X2|DigiCert Global Root CA|DigiCert Global Root G2|DigiCert Global Root G3|DigiCert TLS RSA4096 Root G5|DigiCert TLS ECC P384 Root G5|DigiCert High Assurance EV Root CA|Amazon Root CA 1|Amazon Root CA 2|Amazon Root CA 3|Amazon Root CA 4|GTS Root R1|GTS Root R2|GTS Root R3|GTS Root R4|GlobalSign Root CA|GlobalSign Root CA - R3|GlobalSign Root CA - R6|GlobalSign ECC Root CA - R4|GlobalSign ECC Root CA - R5|USERTrust RSA Certification Authority|USERTrust ECC Certification Authority|Starfield Services Root Certificate Authority - G2|Starfield Root Certificate Authority - G2|Go Daddy Root Certificate Authority - G2|Baltimore CyberTrust Root|COMODO RSA Certification Authority|COMODO ECC Certification Authority|SSL.com Root Certification Authority RSA|SSL.com TLS RSA Root CA 2022|SSL.com TLS ECC Root CA 2022|SSL.com Root Certification Authority ECC|Microsoft RSA Root Certificate Authority 2017|Microsoft ECC Root Certificate Authority 2017|Entrust Root Certification Authority - G2|Certum Trusted Network CA|Sectigo Public Server Authentication Root R46|Sectigo Public Server Authentication Root E46", names, "|")
          for (i = 1; i <= n; i++) want[names[i]] = 1
@@ -142,7 +152,7 @@ if [ "${COBALT_CACERT_FULL:-0}" != "1" ]; then
          # is not a mystery. Not an error: some are already gone.
          for (i = 1; i <= total; i++)
             if (!(names[i] in seen))
-               print "fetch_cacert: wanted root not in the source, so not shipped: " names[i] > "/dev/stderr"
+               print "fetch_cacert: wanted root not in the source, so not shipped: " names[i] > missing
       }' "$TMP" > "$FILTERED"
    mv "$FILTERED" "$TMP"
    MIN_CERTS=20
@@ -158,5 +168,10 @@ if [ "${count:-0}" -lt "$MIN_CERTS" ]; then
 fi
 
 mv "$TMP" "$OUT"
+# Only now: for a refused source the list would bury the real reason.
+if [ -n "$MISSING" ] && [ -f "$MISSING" ]; then
+   cat "$MISSING" >&2
+   rm -f "$MISSING"
+fi
 trap - EXIT INT TERM
 echo "fetch_cacert: wrote $OUT ($count certificates)" >&2
