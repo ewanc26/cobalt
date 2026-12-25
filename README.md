@@ -271,10 +271,17 @@ the card.
    `<n>/legacy-refused` folder, and `legacy-claim`.
 4. Start Cobalt as the user the files belong to.
 
-If Cobalt then says the saved session could not be read, the `device.key` in
-`sd:/wiiu/apps/cobalt/` was not the one for that sign-in. Turn the console off,
-put your copy of the folder back, delete that `device.key` only (not the one in
-`users/<n>/`), and follow the steps again.
+If Cobalt then says the saved session could not be read, it picked up a key that
+does not match. Do not put the whole copy back: that would reuse an old entropy
+seed (`entropy.bin`). Turn the console off and, from your copy, put these into
+`sd:/wiiu/apps/cobalt/users/<n>/` on the card:
+
+- `session.dat` and any `session.dat.tmp`, from the top of your copy;
+- `device.key` from `users/<n>/` in your copy.
+
+Delete any `session.dat.tmp` there that did not come from your copy,
+then start Cobalt again. If it still cannot be read, do the same with the
+`device.key` from the top of your copy.
 
 To discard them instead, delete these from `sd:/wiiu/apps/cobalt/`, where they
 exist: `session.dat`, `session.dat.tmp`, `device.key`, `settings.dat`,

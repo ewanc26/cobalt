@@ -5899,6 +5899,35 @@ test_userdata_unwritable_marks(const char *root)
    }
 }
 
+#define SLURP_MAX (64 * 1024)
+
+static long
+slurp(const char *dir, const char *rel, char out[SLURP_MAX])
+{
+   char path[1024];
+   snprintf(path, sizeof(path), "%s/%s", dir, rel);
+   FILE *f = fopen(path, "rb");
+   if (!f) {
+      return -1;
+   }
+   const size_t n = fread(out, 1, SLURP_MAX, f);
+   fclose(f);
+   return n < SLURP_MAX ? (long) n : -1; /* -1: did not fit */
+}
+
+static void
+spill(const char *dir, const char *rel, const char *bytes, long n)
+{
+   char path[1024];
+   snprintf(path, sizeof(path), "%s/%s", dir, rel);
+   FILE *f = fopen(path, "wb");
+   CHECK(f != NULL);
+   if (f) {
+      CHECK(n > 0 && fwrite(bytes, 1, (size_t) n, f) == (size_t) n);
+      fclose(f);
+   }
+}
+
 /* The good key is in the profile, and somebody else's is in the data directory
  * beside the older session. */
 static void
@@ -5919,7 +5948,12 @@ test_userdata_keeps_sealing_key(const char *root)
    CHECK(have_file(dir, "users/0/device.key"));
    CHECK(have_file(dir, "session.dat"));
 
-   /* The documented recovery, without the root key that is not theirs. */
+   /* The documented recovery: the first try picks up the other key. */
+   static char keep_session[SLURP_MAX];
+   static char keep_key[SLURP_MAX];
+   const long session_size = slurp(dir, "session.dat", keep_session);
+   const long key_size = slurp(dir, "users/0/device.key", keep_key);
+   CHECK(session_size > 0 && key_size > 0);
    snprintf(path, sizeof(path), "%s/users/legacy-claim", dir);
    CHECK(remove(path) == 0);
    snprintf(path, sizeof(path), "%s/users/legacy-changed", dir);
@@ -5928,8 +5962,13 @@ test_userdata_keeps_sealing_key(const char *root)
    (void) rmdir(path);
    snprintf(path, sizeof(path), "%s/users/0/legacy-refused", dir);
    (void) rmdir(path);
-   snprintf(path, sizeof(path), "%s/device.key", dir);
-   CHECK(remove(path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(!signed_in_as("older.test"));
+   CHECK(cobalt_session_store_clear());
+
+   /* Then the pair, put straight into the profile from the copy. */
+   spill(dir, "users/0/session.dat", keep_session, session_size);
+   spill(dir, "users/0/device.key", keep_key, key_size);
    CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
    CHECK(signed_in_as("older.test"));
 }
