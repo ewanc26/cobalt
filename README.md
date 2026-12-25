@@ -261,8 +261,11 @@ files held. If one has been written since, for example by someone using an
 earlier version before the take-over finished, Cobalt cannot tell whose it is: it
 neither uses nor wipes it. The older drafts,
 queued posts and settings stay where they are too. If you are sure the files are yours, sign out, turn
-the console off, delete `legacy-claim` along with the marks above, then start
-Cobalt as the user they belong to.
+the console off, delete `legacy-changed` and `legacy-claim` along with the marks
+above, then start Cobalt as the user they belong to. Settings, drafts or a queue
+saved in your profile since then win over the older ones, so move those out of
+`users/<n>/` first if you want the older ones back. If instead you are discarding
+files that are not yours, delete the older drafts, queue and settings too.
 
 If signing out says a sign-in could not be erased, turn the console off and
 delete `session.dat`, `session.dat.tmp` and `device.key` from
@@ -273,8 +276,9 @@ an older version since the upgrade, because those files may then be theirs.
 Once the take-over has finished, a sign-in that an earlier version writes, for
 example after going back to it, is not moved or wiped by later versions. Delete
 those files by hand if you no longer want them. If the take-over was interrupted
-and someone else then used an earlier version without changing the sign-in files,
-drafts, queued posts or settings they saved can still move to the first user.
+and someone else then used an earlier version, drafts, queued posts or settings
+they saved can still move to the first user, unless Cobalt has seen that the
+sign-in files changed.
 
 This keeps users out of each other's way inside Cobalt. It is not protection
 against someone who reads the SD card, and the console's user IDs are only

@@ -5662,6 +5662,42 @@ test_userdata_rewritten_after_claim(const char *root)
    CHECK(!have_file(dir, "users/0/queue.dat"));
    CHECK(!have_file(dir, "users/0/drafts.dat"));
    CHECK(!have_file(dir, "users/legacy-done"));
+   /* Nor once the rewritten sign-in has gone. */
+   snprintf(path, sizeof(path), "%s/session.dat", dir);
+   CHECK(remove(path) == 0);
+   snprintf(path, sizeof(path), "%s/device.key", dir);
+   CHECK(remove(path) == 0);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(reads_as(dir, "queue.dat", "their queued posts"));
+   CHECK(!have_file(dir, "users/0/queue.dat"));
+
+   /* The sign-in moved, a later file did not, and someone else signed in. */
+   fresh_userdata_root(root, "rewritten-after-signin", dir, sizeof(dir));
+   make_older_signin(dir, "older.test");
+   put_file(dir, "queue.dat", "older queue");
+   s_refuse_name = "queue.dat";
+   cobalt_userdata_set_rename_for_test(refusing_rename);
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   cobalt_userdata_set_rename_for_test(NULL);
+   CHECK(have_file(dir, "users/legacy-signin-over"));
+   put_file(dir, "session.dat", "another user's session");
+   put_file(dir, "queue.dat", "their queued posts");
+   CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+   CHECK(reads_as(dir, "queue.dat", "their queued posts"));
+   CHECK(!have_file(dir, "users/0/queue.dat"));
+
+   /* A claim with no record stays held on every start, with no sign-in too. */
+   fresh_userdata_root(root, "unprinted-queue", dir, sizeof(dir));
+   make_dir(dir, "users");
+   char old_claim[64];
+   snprintf(old_claim, sizeof(old_claim), "cobalt-claim 1 %08x\n",
+            (unsigned) TEST_USER_A);
+   put_file(dir, "users/legacy-claim", old_claim);
+   put_file(dir, "queue.dat", "older queue");
+   for (int i = 0; i < 2; i++) {
+      CHECK(cobalt_userdata_init(TEST_USER_A) == COBALT_USERDATA_READY);
+      CHECK(!have_file(dir, "users/0/queue.dat"));
+   }
 
    /* Rewritten between start-up and signing out. */
    half_taken(root, "rewritten-later", "device.key", dir, sizeof(dir));
