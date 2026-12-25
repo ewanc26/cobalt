@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- If Cobalt cannot record who takes over earlier drafts, queued posts or settings, they are now held rather than left for another user to claim. ([#367](https://github.com/ewanc26/cobalt/pull/367))
+
 - A changed older file is no longer moved in when the SD card will not say whether you already have your own. ([#366](https://github.com/ewanc26/cobalt/pull/366))
 
 - Earlier drafts, queued posts, settings and post language written since the take-over was recorded are now left on the card instead of moving to you. ([#365](https://github.com/ewanc26/cobalt/pull/365))
