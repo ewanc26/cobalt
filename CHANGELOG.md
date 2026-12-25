@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- A half-erased earlier sign-in is no longer moved into your folder or reported as held. ([#356](https://github.com/ewanc26/cobalt/pull/356))
+
 - A saved session that cannot be read is now kept on the card, with its key, instead of being erased or written over. Signing out leaves it there and says so. ([#355](https://github.com/ewanc26/cobalt/pull/355))
 
 - A failed sign-in or a sign-out no longer erases the key that an earlier sign-in still waiting on the card needs. ([#354](https://github.com/ewanc26/cobalt/pull/354))
