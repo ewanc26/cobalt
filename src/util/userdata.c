@@ -1,4 +1,5 @@
 #include "util/userdata.h"
+#include "cache/session_store.h"
 #include "util/log.h"
 #include "util/paths.h"
 
@@ -484,6 +485,61 @@ wiped(const char *path)
    return zeroed;
 }
 
+/* A whole key of zeros, which anyone could use: 1 yes, 0 no (half of one is
+ * still a key of its own), -1 the card would not say. */
+static int
+zero_key(const char *path)
+{
+   unsigned char head[33];
+   FILE *f = fopen(path, "rb");
+   if (!f) {
+      return -1;
+   }
+   const size_t n = fread(head, 1, sizeof(head), f);
+   const bool failed = ferror(f) != 0;
+   fclose(f);
+   unsigned char any = 0;
+   for (size_t i = 0; i < n; i++) {
+      any |= head[i];
+   }
+   return failed ? -1 : n == 32 && any == 0;
+}
+
+/* Whether a key of zeros opens the older sign-in: 1 yes, 0 no, -1 the card
+ * would not say. */
+static int
+zeros_open_older(void)
+{
+   static const char *const NAMES[] = { SESSION_FILE, SESSION_TMP_FILE };
+   char path[COBALT_PATH_MAX];
+   int opens = 0;
+   for (size_t i = 0; i < sizeof(NAMES) / sizeof(NAMES[0]); i++) {
+      const int one = cobalt_data_path(path, sizeof(path), NAMES[i])
+                         ? cobalt_session_store_zeros_open(path)
+                         : -1;
+      if (one == 1) {
+         return 1;
+      }
+      if (one < 0) {
+         opens = -1;
+      }
+   }
+   return opens;
+}
+
+/* Whether there is still a folder to keep files aside in. */
+static bool
+kept_room(void)
+{
+   char path[COBALT_PATH_MAX];
+   for (int k = 0; k < KEPT_MAX; k++) {
+      if (kept_path(path, sizeof(path), k, NULL) && absent(path)) {
+         return true;
+      }
+   }
+   return false;
+}
+
 /* Move one older file in. True if nothing is left to do for it. */
 static bool
 move_file(const char *name, int profile)
@@ -517,6 +573,20 @@ move_file(const char *name, int profile)
             exists(older)) ||
            (cobalt_data_path(older, sizeof(older), SESSION_TMP_FILE) &&
             exists(older)))) {
+         /* A key of zeros is what a cut-short erase leaves. Unless the older
+          * sign-in was sealed under it, it is no key: that sign-in joins the
+          * user's own, and any clear of it keeps the two together. */
+         const int zeros = zero_key(from);
+         const int opens = zeros == 1 ? zeros_open_older() : 1;
+         /* With nowhere left to keep an unreadable session, moving it in would
+          * stop new sign-ins being saved, so nothing moves. */
+         if (zeros < 0 || opens < 0 || (opens == 0 && !kept_room())) {
+            return false;
+         }
+         if (opens == 0) {
+            (void) remove(from);
+            return absent(from);
+         }
          /* Kept, not removed: it may be the good one. rename() does not replace
           * a file on FAT, so it has to be out of the way. */
          static const char *const KEPT_KEY[] = { KEY_FILE };
