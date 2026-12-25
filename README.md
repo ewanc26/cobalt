@@ -257,19 +257,22 @@ on screen may say that they are held.
 
 Do this only if you are sure the files are yours.
 
-1. Sign out, then turn the console off.
-2. Settings, drafts or a queue saved in your profile since then win over the
-   older ones. Move those out of `sd:/wiiu/apps/cobalt/users/<n>/` first if you
-   want the older ones back. `<n>` is the number on the Profile row in
-   Diagnostics.
+1. Note `<n>`, the number on the Profile row in Diagnostics, then turn the
+   console off. Do not sign out in Cobalt first: that can erase the older sign-in
+   you are trying to get back.
+2. What is already in `sd:/wiiu/apps/cobalt/users/<n>/` wins over the older
+   files. If you have signed in since, delete `session.dat` and `session.dat.tmp`
+   from that folder, but leave its `device.key`. Move any settings, drafts or
+   queue saved there out of the way if you want the older ones back.
 3. From `sd:/wiiu/apps/cobalt/users/`, delete whichever of these exist: the
    `legacy-changed` folder, the `legacy-quarantine` folder, the
    `<n>/legacy-refused` folder, and `legacy-claim` if it is damaged or
    `legacy-changed` was there.
 4. Start Cobalt as the user the files belong to.
 
-To discard them instead, delete `session.dat`, `session.dat.tmp`, `device.key`
-and any older drafts, queue and settings files from `sd:/wiiu/apps/cobalt/`.
+To discard them instead, delete these from `sd:/wiiu/apps/cobalt/`, where they
+exist: `session.dat`, `session.dat.tmp`, `device.key`, `settings.dat`,
+`queue.dat`, `queue.dat.bad`, `drafts.dat`, `drafts.dat.bad` and `postlang.txt`.
 
 Removing those marks also brings back an older sign-in that you have since
 replaced or signed out of, if it is still on the card. Leave
