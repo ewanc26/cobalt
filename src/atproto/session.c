@@ -669,9 +669,21 @@ resolve_ca_bundle(void)
    COBALT_LOGI("session: TLS trust store at %s", g_session.ca_path);
 }
 
+/* Outside g_session, which init clears. */
+static int s_workers;
+
+int
+cobalt_session_workers_for_test(void)
+{
+   return s_workers;
+}
+
 bool
 cobalt_session_init(void)
 {
+   /* Clearing g_session under a running worker would leave it to wait beside
+    * the next one, and shutdown wakes only one. A no-op the first time. */
+   cobalt_session_shutdown();
    memset(&g_session, 0, sizeof(g_session));
 
    resolve_ca_bundle();
@@ -707,6 +719,9 @@ cobalt_session_init(void)
                   "block the frame loop", SDL_GetError());
    }
 
+   if (g_session.thread) {
+      s_workers++;
+   }
    g_session.initialised = true;
 
    /*
@@ -766,6 +781,7 @@ cobalt_session_shutdown(void)
 
       SDL_WaitThread(g_session.thread, NULL);
       g_session.thread = NULL;
+      s_workers--;
    }
 
 #ifdef COBALT_HAS_WOLFRAM
