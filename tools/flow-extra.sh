@@ -16,8 +16,11 @@ if ! grep -Eq "$CODE_PATHS" <<<"$changed"; then
     exit 0
 fi
 
-if ! grep -qx 'CHANGELOG.md' <<<"$changed" && ! grep -Eqi '^Changelog: none \(.+\)' <<<"$PR_BODY"; then
-    echo "flow-extra: code changed but CHANGELOG.md did not; add a line under [Unreleased] or put 'Changelog: none (reason)' in the description" >&2
+# "(reason)", or the dash form AGENTS.md gives and the shared changelog check
+# reads, so that one line satisfies both.
+opt_out='^Changelog: none (\(.+\)|(—|--|-)[[:space:]]*[^[:space:]-])'
+if ! grep -qx 'CHANGELOG.md' <<<"$changed" && ! grep -Eqi "$opt_out" <<<"$PR_BODY"; then
+    echo "flow-extra: code changed but CHANGELOG.md did not; add a line under [Unreleased] or put 'Changelog: none — reason' in the description" >&2
     fails=$((fails + 1))
 fi
 if ! grep -Eq '^(AGENTS\.md|README\.md|docs/)' <<<"$changed" && ! grep -Eqi '^Docs: none \(.+\)' <<<"$PR_BODY"; then

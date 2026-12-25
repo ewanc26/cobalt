@@ -24,4 +24,13 @@ expect fail "changelog but no docs" "$withlog" ""
 expect pass "changelog and docs" "$withboth" ""
 expect pass "both opted out with a reason" "$code" $'Changelog: none (internal)\nDocs: none (internal)'
 expect fail "opt-out without a reason" "$code" $'Changelog: none ()\nDocs: none ()'
+# The form AGENTS.md gives, which the shared changelog check reads.
+for dash in '—' '--' '-'; do
+    expect pass "changelog opt-out with $dash" "$code" "Changelog: none $dash internal"$'\n'"Docs: none (internal)"
+done
+expect pass "dash form with CRLF line ends" "$code" $'Changelog: none — internal\r\nDocs: none (internal)\r'
+expect fail "a dash without a reason" "$code" $'Changelog: none —\r\nDocs: none (internal)'
+expect fail "two dashes without a reason" "$code" $'Changelog: none --\nDocs: none (internal)'
+expect fail "a reason without a dash or brackets" "$code" $'Changelog: none internal\nDocs: none (internal)'
+expect fail "the next line is not a reason" "$code" $'Changelog: none —\ninternal\nDocs: none (internal)'
 [ "$bad" -eq 0 ] && echo "all flow-extra selftests passed" || exit 1
