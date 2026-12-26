@@ -171,6 +171,16 @@ check "the next bundle succeeds" rebundle "$tmp/good.pem"
 check "with a whole seed" whole_seed
 check "and no temporary seed left" [ -z "$(find "$tmp/pkg/dist" "$tmp/pkg/build" -name 'entropy.bin?*')" ]
 
+# Each bundle writes a new seed, and replaces the old one only with a whole one.
+cp "$seed" "$tmp/seed.before"
+check "another bundle succeeds" rebundle "$tmp/good.pem"
+check "with a new seed" not cmp -s "$seed" "$tmp/seed.before"
+check "that is whole" whole_seed
+cp "$seed" "$tmp/seed.before"
+check "with a seed there, a failing openssl is still an error" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$tmp/good.pem" PATH="$tmp/badssl:$PATH"
+check "leaving the old seed as it was" cmp -s "$seed" "$tmp/seed.before"
+check "and no package" not packaged
+
 # A bad seed already in dist/ is for its owner to delete: never packaged beside,
 # never replaced.
 : > "$tmp/seed.empty"
