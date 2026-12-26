@@ -42,8 +42,8 @@ const char *cobalt_atproto_status_string(void);
 bool cobalt_atproto_needs_seed(void);
 
 /*
- * True when there is a seed but provisioning from it did not finish, so no
- * generator was enabled. Only valid after init.
+ * True when a seed loaded but provisioning from it did not finish, so the
+ * app's generator was not left enabled. Only valid after init.
  */
 bool cobalt_atproto_seed_failed(void);
 
