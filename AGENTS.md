@@ -1027,6 +1027,7 @@ Before 0.20.1 the feed writers fell back to an empty array when the read failed,
 - Inspect the README, manifests, CI workflows, and nearby code before editing.
 - Preserve existing architecture, naming, formatting, and error-handling conventions.
 - Use project scripts for validation; never claim checks you did not run.
+- Build incrementally: keep build directories and caches and rebuild only what changed. When a step fails, fix that step and resume; never restart the whole build for one failure. The `make clean` the README asks for before sharing a build still applies.
 - Keep changes scoped and update tests or documentation when behavior changes.
 - Treat generated files, credentials, deployment configuration, and release metadata as sensitive.
 
