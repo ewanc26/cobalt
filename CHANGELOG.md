@@ -21,7 +21,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
-- A refused `make bundle` no longer leaves an earlier package in `dist/`; it is moved to `build/`. An interrupted certificate fetch no longer leaves temporary files in the top of the repository (any already there can be deleted by hand).
+- A failed or refused `make bundle` no longer leaves the earlier `dist/wiiu/apps/cobalt.wuhb` in place; it is moved to `build/`. An interrupted certificate fetch no longer leaves temporary files in the top of the repository (any already there can be deleted by hand). ([#378](https://github.com/ewanc26/cobalt/pull/378))
 
 - `make bundle` now refuses to package without a usable certificate bundle, instead of producing an app that cannot connect. A plain `make` still builds offline, with a warning. ([#377](https://github.com/ewanc26/cobalt/pull/377))
 - A refreshed certificate bundle is now repacked into the `.wuhb`, and a killed fetch no longer leaves temporary files where they would be packaged. ([#377](https://github.com/ewanc26/cobalt/pull/377))
