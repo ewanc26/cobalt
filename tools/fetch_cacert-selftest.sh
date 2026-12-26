@@ -185,6 +185,15 @@ for kind in empty short long; do
     check "and the $kind seed left alone" cmp -s "$seed" "$tmp/seed.$kind"
     mv "$seed" "$tmp/seed.$kind.refused"
 done
+rebundle "$tmp/good.pem"
+chmod 000 "$seed"
+# root reads it regardless, so there is nothing to show there.
+if [ ! -r "$seed" ]; then
+    check "bundle refuses a seed it cannot read" not rebundle "$tmp/good.pem"
+    check "with no package beside it either" not packaged
+fi
+chmod 600 "$seed"
+mv "$seed" "$tmp/seed.unreadable"
 mkdir "$seed"
 check "bundle refuses a directory in the seed's place" not rebundle "$tmp/good.pem"
 check "with no package beside it" not packaged

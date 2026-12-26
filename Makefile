@@ -319,7 +319,7 @@ bundle: stash-bundle all
 	@# The app takes a seed of exactly 64 bytes. One that is not is left for its
 	@# owner to delete, and nothing is packaged beside it.
 	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ] || \
-		[ $$(wc -c < "dist/wiiu/apps/$(TARGET)/entropy.bin") -ne 64 ]; then \
+		[ "$$(wc -c < "dist/wiiu/apps/$(TARGET)/entropy.bin" | tr -d ' ')" != 64 ]; then \
 		echo "bundle ... REFUSED: dist/wiiu/apps/$(TARGET)/entropy.bin is not a 64-byte entropy seed." >&2; \
 		echo "bundle ... Delete dist/wiiu/apps/$(TARGET)/entropy.bin, then run make bundle again." >&2; \
 		exit 1; \
