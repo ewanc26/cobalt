@@ -426,7 +426,8 @@ on every connection is slow on a Wii U. A listed root that Mozilla has dropped
 is left out, and the script names it when it fetches the set.
 
 `COBALT_CACERT_SOURCE=system` copies this machine's store instead of downloading,
-and keeps all of it, which is slower to parse. Do not ship such a bundle.
+and keeps all of it, which is slower to parse. Later builds reuse that bundle,
+so run `make cacert` again before building anything to share.
 
 For a server whose certificates come from somewhere else, keep Mozilla's whole
 set. A bundle already fetched is reused, so fetch it again and then rebuild:

@@ -25,7 +25,9 @@
 #                                 including any corporate/proxy MITM roots — do
 #                                 not ship a bundle built this way. The store is
 #                                 kept whole: trimming needs curl.se's labels.
-#   COBALT_CACERT_SYSTEM_STORE=path  With the above, copy this file and no other.
+#   COBALT_CACERT_SYSTEM_STORE=path  With the above (ignored without it), copy
+#                                 this file and no other. Like any source it
+#                                 must hold at least 50 certificates.
 #
 set -eu
 
@@ -117,7 +119,8 @@ else
    if ! fetch_remote; then
       echo "fetch_cacert: download failed." >&2
       echo "  Retry with network access, or re-run with" >&2
-      echo "  COBALT_CACERT_SOURCE=system to use this machine's own store." >&2
+      echo "  COBALT_CACERT_SOURCE=system to use this machine's own store" >&2
+      echo "  (local builds only: a release always downloads)." >&2
       exit 1
    fi
 fi
