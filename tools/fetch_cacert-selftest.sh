@@ -147,6 +147,9 @@ check "into dist/" packaged
 check "without Wolfram it is refused too" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS= OFILES= CACERT="$tmp/good.pem"
 check "and again leaves nothing in dist/" not packaged
 rebundle "$tmp/good.pem"
+check "a build that fails is an error" not mk "$tmp/pkg" -o buildinfo bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES="$tmp/absent.o" CACERT="$tmp/good.pem"
+check "with nothing left in dist/ either" not packaged
+rebundle "$tmp/good.pem"
 
 # A .wuhb built without the store, newer than the one now being bundled.
 echo stale > "$tmp/pkg/app.wuhb"
@@ -202,6 +205,11 @@ echo "previous bundle" > "$tmp/killed/romfs/cacert.pem"
 check "a fetch hung up on fails" not die HUP
 check "leaving no temporary file" [ -z "$(find "$tmp/killed" -name '.cacert*')" ]
 check "and the previous bundle" grep -qx "previous bundle" "$tmp/killed/romfs/cacert.pem"
+for sig in INT TERM; do
+    check "a fetch stopped by $sig fails" not die $sig
+    check "and leaves no temporary file after $sig" [ -z "$(find "$tmp/killed" -name '.cacert*')" ]
+    check "nor touches the bundle on $sig" grep -qx "previous bundle" "$tmp/killed/romfs/cacert.pem"
+done
 check "a fetch killed outright fails" not die KILL
 check "leaving nothing in the root or romfs/" not stray
 check "only under build/, which make clean removes" [ -n "$(find "$tmp/killed/build" -name '.cacert*')" ]
