@@ -160,6 +160,13 @@ bare_name() {
 check "a bare file name from inside romfs/ succeeds" bare_name
 check "and still downloads outside it" not grep -q -e "/romfs/[^/]*$" -e "^\./" "$tmp/where"
 
+# cd prints the folder it lands in when CDPATH finds it.
+with_cdpath() {
+    (cd "$tmp/app" && env CDPATH=. WHERE="$tmp/where" SRC_PEM="$tmp/all.pem" PATH="$tmp/spy:$PATH" \
+        COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=0 sh "$here/fetch_cacert.sh" romfs/cacert.pem)
+}
+check "a relative path works with CDPATH set" with_cdpath
+
 # wget keeps the server's date, which would make a new bundle look old to make.
 sed 's/exec cp "/exec cp -p "/' "$tmp/spy/curl" > "$tmp/spy/dated" && cat "$tmp/spy/dated" > "$tmp/spy/curl"
 touch -t 202001010000 "$tmp/all.pem"; : > "$tmp/ref"; touch -t 202101010000 "$tmp/ref"
