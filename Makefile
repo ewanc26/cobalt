@@ -312,6 +312,8 @@ bundle: stash-bundle all
 	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ]; then \
 		mkdir -p $(BUILD) && \
 		openssl rand 64 > $(BUILD)/entropy.bin.tmp && \
+		{ [ $$(wc -c < $(BUILD)/entropy.bin.tmp) -eq 64 ] || \
+			{ echo "bundle ... openssl did not write a whole entropy seed" >&2; false; }; } && \
 		mv $(BUILD)/entropy.bin.tmp "dist/wiiu/apps/$(TARGET)/entropy.bin" && \
 		echo bundle ... generated a fresh per-installation entropy seed; \
 	fi
