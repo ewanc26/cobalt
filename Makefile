@@ -294,6 +294,9 @@ bundle: all
 		echo "bundle ... Run make cacert, then make bundle again." >&2; \
 		exit 1; \
 	}
+	@# Pack again: the check above is of romfs/, and an existing .wuhb may
+	@# predate the trust store whatever the file dates say.
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile -W $(OUTPUT).rpx
 	@mkdir -p dist/wiiu/apps/$(TARGET)
 	@cp $(OUTPUT).wuhb dist/wiiu/apps/
 	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ]; then \

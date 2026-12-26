@@ -110,10 +110,12 @@ mk() { # directory target...
 }
 
 # `bundle`, taking the build itself as done.
-mkdir -p "$tmp/pkg"
+mkdir -p "$tmp/pkg/build"
+ln -s "$here/../Makefile" "$tmp/pkg/Makefile"
+: > "$tmp/pkg/app.elf"; : > "$tmp/pkg/app.rpx"
 bundle() { # bundle-file
     rm -rf "$tmp/pkg/dist"
-    mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x CACERT="$1"
+    mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$1"
 }
 packaged() { [ -f "$tmp/pkg/dist/wiiu/apps/app.wuhb" ]; }
 echo wuhb > "$tmp/pkg/app.wuhb"
@@ -129,11 +131,28 @@ check "bundle accepts a good one" bundle "$tmp/good.pem"
 check "and packages the app" packaged
 cp "$tmp/good.pem" "$tmp/old.pem"; touch -t 202001010000 "$tmp/old.pem"
 check "an old but sound one still packages" bundle "$tmp/old.pem"
+# A .wuhb built without the store, newer than the one now being bundled.
+echo stale > "$tmp/pkg/app.wuhb"
+check "bundle packs again whatever the dates say" bundle "$tmp/old.pem"
+check "so the package is not the old one" grep -qx packed "$tmp/pkg/dist/wiiu/apps/app.wuhb"
 
-check "a plain build with no network still carries on" \
-    env SRC_PEM="$tmp/no-such-file" PATH="$tmp:$PATH" make -C "$tmp/pkg" -f "$here/../Makefile" \
-        TOPDIR="$here/.." DEVKITPRO="$tmp/dkp" DEVKITPPC="$tmp/dkp" \
-        CACERT="$tmp/offline.pem" "$tmp/offline.pem"
+check "fetching for a plain build with no network is not an error" \
+    env SRC_PEM="$tmp/no-such-file" PATH="$tmp:$PATH" COBALT_CACERT_SOURCE=remote \
+        make -C "$tmp/pkg" -f "$here/../Makefile" TOPDIR="$here/.." \
+        DEVKITPRO="$tmp/dkp" DEVKITPPC="$tmp/dkp" CACERT="$tmp/offline.pem" "$tmp/offline.pem"
+check "no bundle is left behind" [ ! -e "$tmp/offline.pem" ]
+
+# Whatever a killed fetch leaves must not be where the packaging looks.
+mkdir -p "$tmp/app/romfs" "$tmp/spy"
+cat > "$tmp/spy/curl" <<'F'
+#!/bin/sh
+while [ $# -gt 1 ]; do [ "$1" = "-o" ] && { echo "$2" > "$WHERE"; exec cp "$SRC_PEM" "$2"; }; shift; done
+exit 1
+F
+chmod +x "$tmp/spy/curl"
+check "a fetch into romfs/ succeeds" env WHERE="$tmp/where" SRC_PEM="$tmp/all.pem" PATH="$tmp/spy:$PATH" \
+    COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=0 sh "$here/fetch_cacert.sh" "$tmp/app/romfs/cacert.pem"
+check "downloading somewhere outside romfs/" not grep -q "/romfs/[^/]*$" "$tmp/where"
 
 # The .wuhb is repacked when the trust store is newer than it, and only then.
 mkdir -p "$tmp/pkg/build" "$tmp/content"
