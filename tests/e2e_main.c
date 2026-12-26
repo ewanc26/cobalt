@@ -19,6 +19,8 @@
 #include "util/entropy.h"
 #include "util/rng.h"
 #include <wolfram/agent.h>
+#include <wolfram/oauth_pairing.h>
+#include <dlfcn.h>
 #include "atproto/feeds.h"
 #include "input/input.h"
 #include "../../wolfram/test/mock_pds.h"
@@ -26,6 +28,37 @@
 #include "util/userdata.h"
 
 void cobalt_test_set_root(const char *path);
+
+/* The app's calls resolve here ahead of Wolfram's library, so what it asked for
+ * can be seen. A host libcurl has no hook, hence the default answer. */
+static wf_tls_rng_fn s_client_rng;
+static unsigned s_client_rng_calls;
+static const wf_xrpc_client *s_rng_client;
+static bool s_paired_as_set_up;
+static wf_status s_client_rng_status = WF_ERR_UNSUPPORTED;
+
+wf_status
+wf_xrpc_client_set_tls_rng(wf_xrpc_client *client, wf_tls_rng_fn fn, void *userdata)
+{
+   (void) userdata;
+   s_rng_client = client;
+   s_client_rng = fn;
+   s_client_rng_calls++;
+   return s_client_rng_status;
+}
+
+/* Notes whether the client that pairs is the one that was set up, then hands on
+ * to Wolfram's own pairing. */
+wf_status
+wf_oauth_pair_run(wf_xrpc_client *client, const char *handle,
+                  const wf_oauth_pair_hooks *hooks, wf_oauth_pair_poll *out)
+{
+   wf_status (*real)(wf_xrpc_client *, const char *, const wf_oauth_pair_hooks *,
+                     wf_oauth_pair_poll *);
+   *(void **) &real = dlsym(RTLD_NEXT, "wf_oauth_pair_run");
+   s_paired_as_set_up = client == s_rng_client && s_client_rng == cobalt_rng_mbedtls;
+   return real ? real(client, handle, hooks, out) : WF_ERR_UNSUPPORTED;
+}
 
 static int
 refuse_all_renames(const char *from, const char *to)
@@ -2217,11 +2250,45 @@ main(int argc, char **argv)
          "{\"pair_code\":\"abc123\",\"pair_url\":\"https://auth.example.com/pair/abc123\"}");
       wf_mock_pds_register(node, "uk.ewancroft.oauth.poll",
          "{\"status\":\"error\",\"message\":\"This pairing request expired.\"}");
+      s_client_rng = NULL;
+      s_rng_client = NULL;
+      s_paired_as_set_up = false;
+      const unsigned before_pairing = s_client_rng_calls;
       CHECK(cobalt_session_begin_oauth(node_url, "ewancroft.uk"));
       CHECK(wait_job(&r));
       CHECK(!r.ok);
       CHECK(strstr(r.message, "expired") != NULL);
       CHECK(cobalt_session_pair_url()[0] == '\0');
+      CHECK(s_client_rng_calls == before_pairing + 1);
+      CHECK(s_client_rng == cobalt_rng_mbedtls);
+      CHECK(s_paired_as_set_up);
+      /* The mock does record a pairing that goes ahead. */
+      const char *asked = NULL, *how = NULL, *sent = NULL;
+      CHECK(wf_mock_pds_get_last_request(node, &asked, &how, &sent) == WF_OK);
+      CHECK(asked != NULL && strcmp(asked, "uk.ewancroft.oauth.poll") == 0);
+
+      /* A client that cannot be set up is not used: a node that has served
+       * nothing stays that way. */
+      wf_mock_pds *quiet = NULL;
+      int quiet_port = 0;
+      char quiet_url[64];
+      CHECK(wf_mock_pds_start(&quiet, &quiet_port) == WF_OK);
+      snprintf(quiet_url, sizeof quiet_url, "http://127.0.0.1:%d", quiet_port);
+      wf_mock_pds_register(quiet, "uk.ewancroft.oauth.begin",
+         "{\"pair_code\":\"abc123\",\"pair_url\":\"https://auth.example.com/pair/abc123\"}");
+      wf_mock_pds_register(quiet, "uk.ewancroft.oauth.poll",
+         "{\"status\":\"error\",\"message\":\"This pairing request expired.\"}");
+      s_client_rng_status = WF_ERR_INVALID_ARG;
+      CHECK(cobalt_session_begin_oauth(quiet_url, "ewancroft.uk"));
+      CHECK(wait_job(&r));
+      CHECK(!r.ok);
+      CHECK(strcmp(r.message, "Could not set up the OAuth-node client.") == 0);
+      const char *served = NULL, *method = NULL, *body = NULL;
+      CHECK(wf_mock_pds_get_last_request(quiet, &served, &method, &body) == WF_OK);
+      CHECK(served == NULL);
+      s_client_rng_status = WF_ERR_UNSUPPORTED;
+      wf_mock_pds_stop(quiet);
+      wf_mock_pds_free(quiet);
 
       char done[512];
       snprintf(done, sizeof done,
