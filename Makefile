@@ -307,8 +307,12 @@ bundle: stash-bundle all
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile -W $(OUTPUT).rpx
 	@mkdir -p dist/wiiu/apps/$(TARGET)
 	@cp $(OUTPUT).wuhb dist/wiiu/apps/
+	@# Written outside dist/ and moved in only when whole: an existing seed is
+	@# kept, so a failed openssl must not leave one behind.
 	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ]; then \
-		openssl rand 64 > "dist/wiiu/apps/$(TARGET)/entropy.bin" && \
+		mkdir -p $(BUILD) && \
+		openssl rand 64 > $(BUILD)/entropy.bin.tmp && \
+		mv $(BUILD)/entropy.bin.tmp "dist/wiiu/apps/$(TARGET)/entropy.bin" && \
 		echo bundle ... generated a fresh per-installation entropy seed; \
 	fi
 	@echo bundle ... dist/wiiu/apps/$(TARGET).wuhb
