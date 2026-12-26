@@ -306,24 +306,22 @@ bundle: stash-bundle all
 	@# predate the trust store whatever the file dates say.
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile -W $(OUTPUT).rpx
 	@mkdir -p dist/wiiu/apps/$(TARGET)
-	@# Written outside dist/ and moved in only when whole: an existing seed is
-	@# kept, so a failed openssl must not leave one behind.
-	@if [ ! -e "dist/wiiu/apps/$(TARGET)/entropy.bin" ]; then \
-		mkdir -p $(BUILD) && \
-		openssl rand 64 > $(BUILD)/entropy.bin.tmp && \
-		{ [ $$(wc -c < $(BUILD)/entropy.bin.tmp) -eq 64 ] || \
-			{ echo "bundle ... openssl did not write a whole entropy seed" >&2; false; }; } && \
-		mv $(BUILD)/entropy.bin.tmp "dist/wiiu/apps/$(TARGET)/entropy.bin" && \
-		echo bundle ... generated a fresh per-installation entropy seed; \
-	fi
-	@# The app takes a seed of exactly 64 bytes. One that is not is left for its
-	@# owner to delete, and nothing is packaged beside it.
-	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ] || \
-		[ "$$(wc -c < "dist/wiiu/apps/$(TARGET)/entropy.bin" | tr -d ' ')" != 64 ]; then \
+	@# The app takes a seed of exactly 64 bytes. Anything else in its place is
+	@# left for its owner to delete, and nothing is packaged beside it.
+	@if [ -e "dist/wiiu/apps/$(TARGET)/entropy.bin" ] && { [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ] || \
+		[ "$$(wc -c < "dist/wiiu/apps/$(TARGET)/entropy.bin" | tr -d ' ')" != 64 ]; }; then \
 		echo "bundle ... REFUSED: dist/wiiu/apps/$(TARGET)/entropy.bin is not a 64-byte entropy seed." >&2; \
 		echo "bundle ... Delete dist/wiiu/apps/$(TARGET)/entropy.bin, then run make bundle again." >&2; \
 		exit 1; \
 	fi
+	@# Every bundle gets a new seed. It is written outside dist/ and moved in
+	@# only when whole, so a failed openssl leaves the old one as it was.
+	@mkdir -p $(BUILD) && \
+		openssl rand 64 > $(BUILD)/entropy.bin.tmp && \
+		{ [ $$(wc -c < $(BUILD)/entropy.bin.tmp) -eq 64 ] || \
+			{ echo "bundle ... openssl did not write a whole entropy seed" >&2; false; }; } && \
+		mv -f $(BUILD)/entropy.bin.tmp "dist/wiiu/apps/$(TARGET)/entropy.bin" && \
+		echo bundle ... wrote a new entropy seed
 	@cp $(OUTPUT).wuhb dist/wiiu/apps/
 	@echo bundle ... dist/wiiu/apps/$(TARGET).wuhb
 
