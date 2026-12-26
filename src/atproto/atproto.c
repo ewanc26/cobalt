@@ -24,11 +24,18 @@
 
 static cobalt_atproto_status s_status = COBALT_ATPROTO_ABSENT;
 static bool s_needs_seed = false;
+static bool s_seed_failed = false;
 
 bool
 cobalt_atproto_needs_seed(void)
 {
    return s_needs_seed;
+}
+
+bool
+cobalt_atproto_seed_failed(void)
+{
+   return s_seed_failed;
 }
 
 bool
@@ -50,19 +57,22 @@ cobalt_atproto_seed_path(char *out, size_t out_size)
  *     its own rotate/commit protocol.
  *
  * The ordering is load -> seed both -> rotate -> save -> commit, and it
- * matters. The load mixes the console's clock into what the card holds,
- * which adds no entropy and does not replace the rotation. Both DRBGs are deterministic, so booting twice on the same seed
- * would regenerate identical key material and, worse, identical TLS client
- * randoms. Wolfram therefore hands back a replacement seed and refuses to sign
- * until commit confirms it reached storage — if the console loses power
- * between the rotate and the save, the next boot comes up on the old seed and
- * must not silently proceed.
+ * matters. The load mixes the console's clock into what the card holds. The
+ * clock is not secret and can repeat, so the seed must still be replaced on
+ * every start: both DRBGs are deterministic, and the same input would
+ * regenerate identical key material and identical TLS client randoms. Wolfram
+ * therefore hands back a replacement seed and refuses to sign until commit
+ * confirms it reached storage.
+ *
+ * Unless every step succeeds, neither Wolfram's commit nor this app's own
+ * generator is left in service: with the latter off there is no HTTPS and
+ * nothing new is sealed to the card.
  *
  * This mirrors Channel Blue's provision_wolfram_entropy() on the Wii, so the
  * two projects keep the same discipline on a security-sensitive path.
  */
 static bool
-provision_entropy(void)
+provision_generators(void)
 {
 #ifdef __WIIU__
    const uint64_t time_now = (uint64_t) OSGetTime();
@@ -146,6 +156,22 @@ provision_entropy(void)
    COBALT_LOGI("entropy: seed provisioned and rotated (app rng %s)",
                app_rng ? "ready" : "UNAVAILABLE");
    return app_rng;
+}
+
+static bool
+provision_entropy(void)
+{
+   char path[COBALT_PATH_MAX];
+   s_seed_failed = false;
+   if (provision_generators()) {
+      return true;
+   }
+
+   /* A seed that is there but could not be used to the end. */
+   s_seed_failed = cobalt_data_path(path, sizeof(path), ENTROPY_SEED_FILE) &&
+                   cobalt_entropy_seed_exists(path);
+   cobalt_rng_shutdown();
+   return false;
 }
 
 #ifdef COBALT_HAS_WOLFRAM

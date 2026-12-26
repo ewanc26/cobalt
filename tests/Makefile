@@ -106,6 +106,7 @@ UNIT_SOURCES := \
 	test_main.c \
 	host_stubs.c \
 	$(SRC)/cache/session_store.c \
+	$(SRC)/atproto/atproto.c \
 	$(SRC)/atproto/session.c \
 	$(SRC)/atproto/session_auth.c \
 	$(SRC)/atproto/session_read.c \
