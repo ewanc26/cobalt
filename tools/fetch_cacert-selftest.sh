@@ -100,6 +100,64 @@ check "and the previous bundle still survives" cmp -s "$tmp/out.pem" "$tmp/good.
 check "make cacert replaces it once a good source is back" make_cacert "$tmp/short.pem"
 check "with the new roots" certs "$((total - 2))"
 
+# The Makefile's own rules around the bundle, run from a scratch directory.
+# wut's packaging rule is stood in for by one of the same shape.
+printf '%%.wuhb: %%.rpx\n\t@echo packed > $@\n' > "$tmp/dkp/wut/share/wut_rules"
+mk() { # directory target...
+    dir=$1; shift
+    make -C "$dir" -f "$here/../Makefile" TOPDIR="$here/.." \
+        DEVKITPRO="$tmp/dkp" DEVKITPPC="$tmp/dkp" "$@" > "$tmp/log" 2>&1
+}
+
+# `bundle`, taking the build itself as done.
+mkdir -p "$tmp/pkg"
+bundle() { # bundle-file
+    rm -rf "$tmp/pkg/dist"
+    mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x CACERT="$1"
+}
+packaged() { [ -f "$tmp/pkg/dist/wiiu/apps/app.wuhb" ]; }
+echo wuhb > "$tmp/pkg/app.wuhb"
+
+check "bundle refuses a missing trust store" not bundle "$tmp/nowhere.pem"
+check "and packages nothing" not packaged
+check "saying why" grep -q "no usable trust store" "$tmp/log"
+: > "$tmp/empty.pem"
+check "bundle refuses an empty one" not bundle "$tmp/empty.pem"
+source_of "$tmp/few" > "$tmp/small.pem"
+check "bundle refuses one with too few certificates" not bundle "$tmp/small.pem"
+check "bundle accepts a good one" bundle "$tmp/good.pem"
+check "and packages the app" packaged
+cp "$tmp/good.pem" "$tmp/old.pem"; touch -t 202001010000 "$tmp/old.pem"
+check "an old but sound one still packages" bundle "$tmp/old.pem"
+
+check "a plain build with no network still carries on" \
+    env SRC_PEM="$tmp/no-such-file" PATH="$tmp:$PATH" make -C "$tmp/pkg" -f "$here/../Makefile" \
+        TOPDIR="$here/.." DEVKITPRO="$tmp/dkp" DEVKITPPC="$tmp/dkp" \
+        CACERT="$tmp/offline.pem" "$tmp/offline.pem"
+
+# The .wuhb is repacked when the trust store is newer than it, and only then.
+mkdir -p "$tmp/pkg/build" "$tmp/content"
+repack() { # bundle-time
+    cp "$tmp/good.pem" "$tmp/content/cacert.pem"; touch -t "$1" "$tmp/content/cacert.pem"
+    : > "$tmp/pkg/app.elf"; touch -t 202001010000 "$tmp/pkg/app.elf"
+    : > "$tmp/pkg/app.rpx"; touch -t 202001020000 "$tmp/pkg/app.rpx"
+    echo stale > "$tmp/pkg/app.wuhb"; touch -t 202001030000 "$tmp/pkg/app.wuhb"
+    mk "$tmp/pkg/build" OUTPUT="$tmp/pkg/app" APP_CONTENT="$tmp/content" OFILES= "$tmp/pkg/app.wuhb"
+}
+check "a newer trust store is accepted by the packaging rule" repack 202001040000
+check "and repacks the .wuhb" grep -qx packed "$tmp/pkg/app.wuhb"
+check "an older one is accepted too" repack 202001010000
+check "and leaves the .wuhb alone" grep -qx stale "$tmp/pkg/app.wuhb"
+
+# A killed fetch cannot clean up after itself.
+: > "$tmp/good.pem.tmp.123"; : > "$tmp/good.pem.tmp.123.f"
+mk "$tmp/pkg" -n all CACERT="$tmp/good.pem"
+check "the build tidies a killed fetch's leftovers first" grep -q "good.pem.tmp" "$tmp/log"
+mk "$tmp/pkg" tidy-cacert CACERT="$tmp/good.pem"
+check "and they are removed" [ ! -e "$tmp/good.pem.tmp.123" ]
+check "including the trimming file" [ ! -e "$tmp/good.pem.tmp.123.f" ]
+check "but not the bundle" [ -s "$tmp/good.pem" ]
+
 # A system store has no name labels above its certificates.
 awk 'BEGIN { for (i = 0; i < 60; i++) printf "-----BEGIN CERTIFICATE-----\nbody %d\n-----END CERTIFICATE-----\n", i }' > "$tmp/system.pem"
 system_store() {

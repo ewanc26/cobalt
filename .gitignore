@@ -13,6 +13,7 @@ tests/users/
 # set expires, and a stale bundle in git fails on console in a way that reads
 # as a network bug. `make cacert` refreshes it.
 romfs/cacert.pem
+romfs/cacert.pem.tmp.*
 
 # Stamped by `make buildinfo` (commit, build number, date).
 src/util/buildinfo_gen.h

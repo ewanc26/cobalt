@@ -398,7 +398,7 @@ therefore have Wolfram available.
 | Command | Purpose |
 |---|---|
 | `make` | Build the Wii U application |
-| `make bundle` | Build the application and create a per-installation entropy seed |
+| `make bundle` | Build the application and create a per-installation entropy seed; refuses without a usable trust store |
 | `make test` | Run the host-side test suite |
 | `make cacert` | Refresh the bundled TLS trust store |
 | `make run` | Print the expected installation/push location |
@@ -446,6 +446,7 @@ neither does Cobalt. A server that required either could not be reached.
 
 An offline build can still complete without the bundle, but HTTPS requests
 will fail certificate verification on the console.
+`make bundle` refuses to package such a build.
 
 ## Testing
 

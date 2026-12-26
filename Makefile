@@ -222,7 +222,7 @@ export APP_AUTHOR
 #---------------------------------------------------------------------------------
 CACERT	:=	$(TOPDIR)/$(CONTENT)/cacert.pem
 
-.PHONY: $(BUILD) all clean run bundle cacert test buildinfo
+.PHONY: $(BUILD) all clean run bundle cacert tidy-cacert test buildinfo
 
 #---------------------------------------------------------------------------------
 all: $(BUILD)
@@ -238,7 +238,7 @@ buildinfo:
 	printf '#pragma once\n#define COBALT_BUILD_COMMIT "%s"\n#define COBALT_BUILD_NUMBER %s\n#define COBALT_BUILD_DATE "%s"\n' "$$c" "$$n" "$$d" > $(BUILDINFO).tmp; \
 	if cmp -s $(BUILDINFO).tmp $(BUILDINFO); then rm $(BUILDINFO).tmp; else mv $(BUILDINFO).tmp $(BUILDINFO); echo "buildinfo ... $$n $$c"; fi
 
-$(BUILD): $(CACERT) buildinfo
+$(BUILD): $(CACERT) buildinfo tidy-cacert
 	@[ -d $@ ] || mkdir -p $@
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
 
@@ -249,6 +249,11 @@ $(CACERT):
 	@echo cacert ...
 	@$(TOPDIR)/tools/fetch_cacert.sh $@ || \
 		echo "cacert ... WARNING: no trust store bundled — HTTPS will fail on console"
+
+# A fetch that was killed leaves its temporary files in romfs/, which is
+# packaged whole. Order-only, so it never runs beside the fetch above.
+tidy-cacert: | $(CACERT)
+	@rm -f $(CACERT).tmp.*
 
 # Asked for by name, so a failed fetch is an error. The script only replaces the
 # bundle once the new one has passed its checks.
@@ -284,6 +289,11 @@ bundle: all
 		echo "bundle ... Build it first (see the Wolfram comment in the Makefile), then re-run make bundle." >&2; \
 		exit 1; \
 	fi
+	@MAX_CA_AGE_DAYS=36500 $(TOPDIR)/tools/fetch_cacert.sh --check $(CACERT) || { \
+		echo "bundle ... REFUSED: no usable trust store, so the app could not connect." >&2; \
+		echo "bundle ... Run make cacert, then make bundle again." >&2; \
+		exit 1; \
+	}
 	@mkdir -p dist/wiiu/apps/$(TARGET)
 	@cp $(OUTPUT).wuhb dist/wiiu/apps/
 	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ]; then \
@@ -302,6 +312,10 @@ DEPENDS	:=	$(OFILES:.o=.d)
 # main targets
 #---------------------------------------------------------------------------------
 all		:	$(OUTPUT).wuhb
+
+# wut packages everything in romfs/ but watches only the icon and splash images,
+# so a refreshed trust store has to be named for the .wuhb to be repacked.
+$(OUTPUT).wuhb	:	$(wildcard $(APP_CONTENT)/cacert.pem)
 
 $(OUTPUT).wuhb	:	$(OUTPUT).rpx
 $(OUTPUT).rpx	:	$(OUTPUT).elf
