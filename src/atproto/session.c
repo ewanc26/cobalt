@@ -742,8 +742,8 @@ cobalt_session_init(void)
    if (!g_session.have_ca) {
       g_session.blocker = "no TLS trust store";
    } else if (!cobalt_rng_ready()) {
-      g_session.blocker = cobalt_atproto_seed_failed() ? "SD card seed setup failed"
-                          : "no entropy seed";
+      g_session.blocker = cobalt_atproto_seed_failed() ? "seed setup failed"
+                                                             : "no entropy seed";
    } else if (!wf_xrpc_tls_rng_supported()) {
       /* Wolfram compiles the hook for Wii U and checks libcurl's backend at
        * runtime, so this means curl is not the mbedTLS build it was linked
