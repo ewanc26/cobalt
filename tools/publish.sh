@@ -33,8 +33,8 @@ runs=$(gh api "repos/{owner}/{repo}/commits/$sha/check-runs?per_page=100" \
 # missing bundle fails on a console the same way a network outage does
 # (AGENTS.md §13) — mbedTLS reports verification as a connection error. Always
 # fetched from curl.se, because a bundle left by an earlier build may have come
-# from this machine's own store. Before the tag, so a failed fetch stops the
-# release with nothing pushed.
+# from this machine's own store. Before the tag, so a failed fetch leaves no
+# tag behind.
 echo "trust store: fetching for this release"
 COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=0 tools/fetch_cacert.sh romfs/cacert.pem
 
