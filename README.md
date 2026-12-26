@@ -398,7 +398,7 @@ therefore have Wolfram available.
 | Command | Purpose |
 |---|---|
 | `make` | Build the Wii U application |
-| `make bundle` | Build the application and create a per-installation entropy seed; refuses without a usable trust store, or with a damaged seed |
+| `make bundle` | Build the application and write a new entropy seed; refuses without a usable trust store, or with a damaged seed |
 | `make test` | Run the host-side test suite |
 | `make cacert` | Refresh the bundled TLS trust store |
 | `make run` | Print the expected installation/push location |

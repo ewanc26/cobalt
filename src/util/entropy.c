@@ -1,10 +1,22 @@
 #include "util/entropy.h"
 #include "util/log.h"
 
+#include <wolfram/update.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+/* A memset just before returning may be dropped by the compiler. */
+static void
+wipe(void *p, size_t n)
+{
+   volatile unsigned char *q = (volatile unsigned char *) p;
+   while (n--) {
+      *q++ = 0;
+   }
+}
 
 bool
 cobalt_entropy_seed_load(const char *path, unsigned char seed[COBALT_ENTROPY_SEED_SIZE])
@@ -39,6 +51,47 @@ cobalt_entropy_seed_load(const char *path, unsigned char seed[COBALT_ENTROPY_SEE
       return false;
    }
 
+   return true;
+}
+
+bool
+cobalt_entropy_seed_begin(const char *path, uint64_t time, uint64_t tick,
+                         unsigned char seed[COBALT_ENTROPY_SEED_SIZE])
+{
+   static const char label[] = "cobalt.boot-seed.v1";
+   unsigned char input[sizeof(label) + 1 + COBALT_ENTROPY_SEED_SIZE + 16];
+   unsigned char mixed[COBALT_ENTROPY_SEED_SIZE];
+   unsigned char *const half = input + sizeof(label);
+   unsigned char *const stored = half + 1;
+   unsigned char *const clock = stored + COBALT_ENTROPY_SEED_SIZE;
+
+   if (!seed) {
+      return false;
+   }
+   if (!cobalt_entropy_seed_load(path, stored)) {
+      memset(seed, 0, COBALT_ENTROPY_SEED_SIZE);
+      wipe(input, sizeof(input));
+      return false;
+   }
+
+   memcpy(input, label, sizeof(label));
+   for (int i = 0; i < 8; i++) {
+      clock[i] = (unsigned char) (time >> (56 - 8 * i));
+      clock[8 + i] = (unsigned char) (tick >> (56 - 8 * i));
+   }
+
+   /* Two domain-separated SHA-256 halves make the 64 bytes. */
+   for (int i = 0; i < 2; i++) {
+      wf_sha256 sha;
+      *half = (unsigned char) i;
+      wf_sha256_init(&sha);
+      wf_sha256_update(&sha, input, sizeof(input));
+      wf_sha256_final(&sha, mixed + 32 * i);
+      wipe(&sha, sizeof(sha));
+   }
+   memcpy(seed, mixed, sizeof(mixed));
+   wipe(input, sizeof(input));
+   wipe(mixed, sizeof(mixed));
    return true;
 }
 
