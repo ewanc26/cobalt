@@ -65,7 +65,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Changed
 
-- The entropy seed on the SD card is now combined with the console's clock before it is used, and `make bundle` writes a new seed each time it runs.
+- The entropy seed on the SD card is now combined with the console's clock before it is used, and `make bundle` writes a new seed each time it runs. ([#383](https://github.com/ewanc26/cobalt/pull/383))
 
 - Fetching the certificate bundle now names any wanted root that is no longer in Mozilla's set, instead of leaving it out silently, and refuses a source holding fewer than 50 certificates. The README says what TLS Cobalt uses, and that it has no post-quantum key exchange. ([#332](https://github.com/ewanc26/cobalt/issues/332))
 - The Wolfram pin moves from v0.50.1 to v0.57.0, the newest Wolfram release, in CI, the release check and the flow check. ([#327](https://github.com/ewanc26/cobalt/issues/327))
