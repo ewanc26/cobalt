@@ -151,14 +151,20 @@ check "a build that fails is an error" not mk "$tmp/pkg" -o buildinfo bundle TAR
 check "with nothing left in dist/ either" not packaged
 rebundle "$tmp/good.pem"
 
-# An openssl that writes part of a seed and then fails.
+# An openssl that writes part of a seed, then fails or, as LibreSSL can after a
+# failed write, says it succeeded.
 mkdir -p "$tmp/badssl"
-printf '#!/bin/sh\nprintf half\nexit 1\n' > "$tmp/badssl/openssl"
+# shellcheck disable=SC2016 # the stub expands these, not this script
+printf '#!/bin/sh\n: > "$0.ran"\nprintf half\nexit "${SSL_EXIT:-1}"\n' > "$tmp/badssl/openssl"
 chmod +x "$tmp/badssl/openssl"
 whole_seed() { [ "$(wc -c < "$seed" | tr -d ' ')" = 64 ]; }
 mv "$seed" "$tmp/seed.aside"
 check "bundle fails when openssl fails" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$tmp/good.pem" PATH="$tmp/badssl:$PATH"
+check "because openssl did" [ -f "$tmp/badssl/openssl.ran" ]
 check "leaving no entropy seed behind" [ ! -e "$seed" ]
+check "bundle refuses a short seed openssl calls good" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$tmp/good.pem" PATH="$tmp/badssl:$PATH" SSL_EXIT=0
+check "saying why" grep -q "whole entropy seed" "$tmp/log"
+check "and installing none" [ ! -e "$seed" ]
 check "the next bundle succeeds" rebundle "$tmp/good.pem"
 check "with a whole seed" whole_seed
 check "and no temporary seed left" [ -z "$(find "$tmp/pkg/dist" "$tmp/pkg/build" -name 'entropy.bin?*')" ]
