@@ -64,9 +64,8 @@ cobalt_atproto_seed_path(char *out, size_t out_size)
  * therefore hands back a replacement seed and refuses to sign until commit
  * confirms it reached storage.
  *
- * Unless every step succeeds, neither Wolfram's commit nor this app's own
- * generator is left in service: with the latter off there is no HTTPS and
- * nothing new is sealed to the card.
+ * Unless every step succeeds, this app's own generator is not left in service:
+ * without it there is no HTTPS and nothing new is sealed to the card.
  *
  * This mirrors Channel Blue's provision_wolfram_entropy() on the Wii, so the
  * two projects keep the same discipline on a security-sensitive path.
@@ -100,6 +99,10 @@ provision_generators(void)
       memset(seed, 0, sizeof(seed));
       return false;
    }
+
+   /* From here a failure is a seed that loaded and could not be used to the
+    * end. Recorded now: a failed save can take the file with it. */
+   s_seed_failed = true;
 
    /* Cobalt's generator first: without it there is no HTTPS at all, so it is
     * the one whose failure matters most. */
@@ -161,15 +164,12 @@ provision_generators(void)
 static bool
 provision_entropy(void)
 {
-   char path[COBALT_PATH_MAX];
    s_seed_failed = false;
    if (provision_generators()) {
+      s_seed_failed = false;
       return true;
    }
 
-   /* A seed that is there but could not be used to the end. */
-   s_seed_failed = cobalt_data_path(path, sizeof(path), ENTROPY_SEED_FILE) &&
-                   cobalt_entropy_seed_exists(path);
    cobalt_rng_shutdown();
    return false;
 }
