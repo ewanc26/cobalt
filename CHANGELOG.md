@@ -21,8 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
-- `make bundle` now refuses to package without a usable certificate bundle, instead of producing an app that cannot connect. A plain `make` still builds offline, with a warning. (PRLINK)
-- A refreshed certificate bundle is now repacked into the `.wuhb`, and temporary files left by a killed fetch are removed before packaging. (PRLINK)
+- `make bundle` now refuses to package without a usable certificate bundle, instead of producing an app that cannot connect. A plain `make` still builds offline, with a warning. ([#377](https://github.com/ewanc26/cobalt/pull/377))
+- A refreshed certificate bundle is now repacked into the `.wuhb`, and temporary files left by a killed fetch are removed before packaging. ([#377](https://github.com/ewanc26/cobalt/pull/377))
 - `make cacert` no longer deletes the certificate bundle before fetching a new one. A failed or refused fetch now stops with an error and keeps the old bundle. ([#376](https://github.com/ewanc26/cobalt/pull/376))
 - Building from this machine's own certificate store (`COBALT_CACERT_SOURCE=system`) works again: the store is kept whole instead of being trimmed to nothing. ([#376](https://github.com/ewanc26/cobalt/pull/376))
 - If the SD card cannot say on a first start whether earlier files were already taken over, they are now held rather than left for another user to claim, provided the card accepts the mark that records it. ([#368](https://github.com/ewanc26/cobalt/pull/368))
