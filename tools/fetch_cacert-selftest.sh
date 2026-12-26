@@ -153,6 +153,19 @@ chmod +x "$tmp/spy/curl"
 check "a fetch into romfs/ succeeds" env WHERE="$tmp/where" SRC_PEM="$tmp/all.pem" PATH="$tmp/spy:$PATH" \
     COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=0 sh "$here/fetch_cacert.sh" "$tmp/app/romfs/cacert.pem"
 check "downloading somewhere outside romfs/" not grep -q "/romfs/[^/]*$" "$tmp/where"
+bare_name() {
+    (cd "$tmp/app/romfs" && env WHERE="$tmp/where" SRC_PEM="$tmp/all.pem" PATH="$tmp/spy:$PATH" \
+        COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=0 sh "$here/fetch_cacert.sh" cacert.pem)
+}
+check "a bare file name from inside romfs/ succeeds" bare_name
+check "and still downloads outside it" not grep -q -e "/romfs/[^/]*$" -e "^\./" "$tmp/where"
+
+# wget keeps the server's date, which would make a new bundle look old to make.
+sed 's/exec cp "/exec cp -p "/' "$tmp/spy/curl" > "$tmp/spy/dated" && cat "$tmp/spy/dated" > "$tmp/spy/curl"
+touch -t 202001010000 "$tmp/all.pem"; : > "$tmp/ref"; touch -t 202101010000 "$tmp/ref"
+check "a download carrying an old date is accepted" env WHERE="$tmp/where" SRC_PEM="$tmp/all.pem" PATH="$tmp/spy:$PATH" \
+    COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=1 sh "$here/fetch_cacert.sh" "$tmp/dated.pem"
+check "and the bundle is dated when it was fetched" [ "$tmp/dated.pem" -nt "$tmp/ref" ]
 
 # The .wuhb is repacked when the trust store is newer than it, and only then.
 mkdir -p "$tmp/pkg/build" "$tmp/content"

@@ -71,13 +71,12 @@ if [ "${1:-}" = "--check" ]; then
 fi
 
 # romfs/ is packaged whole, so work beside it: a killed fetch cannot clean up.
-work=$(dirname "$OUT")
-if [ "$(basename "$work")" = romfs ]; then work="$work/.."; fi
+mkdir -p "$(dirname "$OUT")"
+work=$(cd "$(dirname "$OUT")" && pwd)
+if [ "$(basename "$work")" = romfs ]; then work=$(dirname "$work"); fi
 TMP="$work/.$(basename "$OUT").tmp.$$"
 cleanup() { rm -f "$TMP" "$TMP.f" "$TMP.m"; }
 trap cleanup EXIT INT TERM
-
-mkdir -p "$(dirname "$OUT")"
 
 fetch_system() {
    # A named store is the only one tried: falling back would bundle roots the
@@ -106,7 +105,7 @@ fetch_system() {
 fetch_remote() {
    if command -v curl >/dev/null 2>&1; then
       echo "fetch_cacert: downloading $URL" >&2
-      curl -fsS --retry 3 --proto '=https' --tlsv1.2 -o "$TMP" "$URL"
+      curl -fsS --retry 3 --connect-timeout 15 --retry-max-time 60 --proto '=https' --tlsv1.2 -o "$TMP" "$URL"
    elif command -v wget >/dev/null 2>&1; then
       echo "fetch_cacert: downloading $URL" >&2
       wget -q --https-only -O "$TMP" "$URL"
@@ -183,6 +182,8 @@ if [ "${count:-0}" -lt "$MIN_CERTS" ]; then
 fi
 
 mv "$TMP" "$OUT"
+# wget dates a file as the server does. make repacks by date.
+touch "$OUT"
 # Only now: for a refused source the list would bury the real reason.
 if [ -n "$MISSING" ] && [ -f "$MISSING" ]; then
    cat "$MISSING" >&2

@@ -250,8 +250,8 @@ $(CACERT):
 	@$(TOPDIR)/tools/fetch_cacert.sh $@ || \
 		echo "cacert ... WARNING: no trust store bundled — HTTPS will fail on console"
 
-# A fetch that was killed leaves its temporary files in romfs/, which is
-# packaged whole. Order-only, so it never runs beside the fetch above.
+# romfs/ is packaged whole, and older versions of the fetch script left a killed
+# fetch's files there. Order-only, so it never runs beside the fetch above.
 tidy-cacert: | $(CACERT)
 	@rm -f $(CACERT).tmp.*
 
