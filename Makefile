@@ -284,6 +284,12 @@ run: all
 # identical key material. Cobalt reads it from sd:/wiiu/apps/cobalt/entropy.bin
 # (see src/util/entropy.h) and rotates it on every boot.
 bundle: all
+	@# Move an earlier package out of dist/ first, so a refusal or failure below
+	@# cannot leave it looking like the new one. The entropy seed stays.
+	@if [ -f dist/wiiu/apps/$(TARGET).wuhb ]; then \
+		mkdir -p $(BUILD) && mv -f dist/wiiu/apps/$(TARGET).wuhb $(BUILD)/$(TARGET).wuhb.previous && \
+		echo "bundle ... moved the earlier package to $(BUILD)/$(TARGET).wuhb.previous"; \
+	fi
 	@if [ -z "$(WOLFRAM_LIBS)" ]; then \
 		echo "bundle ... REFUSED: Wolfram is not linked — every ATProto call in this build would fail." >&2; \
 		echo "bundle ... Build it first (see the Wolfram comment in the Makefile), then re-run make bundle." >&2; \
