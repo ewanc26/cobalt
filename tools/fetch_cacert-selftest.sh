@@ -162,12 +162,37 @@ mv "$seed" "$tmp/seed.aside"
 check "bundle fails when openssl fails" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$tmp/good.pem" PATH="$tmp/badssl:$PATH"
 check "because openssl did" [ -f "$tmp/badssl/openssl.ran" ]
 check "leaving no entropy seed behind" [ ! -e "$seed" ]
+check "nor a package without one" not packaged
 check "bundle refuses a short seed openssl calls good" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$tmp/good.pem" PATH="$tmp/badssl:$PATH" SSL_EXIT=0
 check "saying why" grep -q "whole entropy seed" "$tmp/log"
 check "and installing none" [ ! -e "$seed" ]
+check "or a package without one" not packaged
 check "the next bundle succeeds" rebundle "$tmp/good.pem"
 check "with a whole seed" whole_seed
 check "and no temporary seed left" [ -z "$(find "$tmp/pkg/dist" "$tmp/pkg/build" -name 'entropy.bin?*')" ]
+
+# A bad seed already in dist/ is for its owner to delete: never packaged beside,
+# never replaced.
+: > "$tmp/seed.empty"
+printf half > "$tmp/seed.short"
+head -c 65 /dev/zero > "$tmp/seed.long"
+for kind in empty short long; do
+    rebundle "$tmp/good.pem"
+    cp "$tmp/seed.$kind" "$seed"
+    check "bundle refuses a seed that is $kind" not rebundle "$tmp/good.pem"
+    check "saying which file to delete" grep -q "Delete dist/wiiu/apps/app/entropy.bin" "$tmp/log"
+    check "with no package beside the $kind seed" not packaged
+    check "and the $kind seed left alone" cmp -s "$seed" "$tmp/seed.$kind"
+    mv "$seed" "$tmp/seed.$kind.refused"
+done
+mkdir "$seed"
+check "bundle refuses a directory in the seed's place" not rebundle "$tmp/good.pem"
+check "with no package beside it" not packaged
+check "and nothing put inside it" [ -z "$(ls -A "$seed")" ]
+mv "$seed" "$tmp/seed.directory"
+check "once it is deleted, bundle succeeds" rebundle "$tmp/good.pem"
+check "with a new whole seed" whole_seed
+check "and the package" packaged
 
 # A .wuhb built without the store, newer than the one now being bundled.
 echo stale > "$tmp/pkg/app.wuhb"

@@ -306,10 +306,9 @@ bundle: stash-bundle all
 	@# predate the trust store whatever the file dates say.
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile -W $(OUTPUT).rpx
 	@mkdir -p dist/wiiu/apps/$(TARGET)
-	@cp $(OUTPUT).wuhb dist/wiiu/apps/
 	@# Written outside dist/ and moved in only when whole: an existing seed is
 	@# kept, so a failed openssl must not leave one behind.
-	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ]; then \
+	@if [ ! -e "dist/wiiu/apps/$(TARGET)/entropy.bin" ]; then \
 		mkdir -p $(BUILD) && \
 		openssl rand 64 > $(BUILD)/entropy.bin.tmp && \
 		{ [ $$(wc -c < $(BUILD)/entropy.bin.tmp) -eq 64 ] || \
@@ -317,6 +316,15 @@ bundle: stash-bundle all
 		mv $(BUILD)/entropy.bin.tmp "dist/wiiu/apps/$(TARGET)/entropy.bin" && \
 		echo bundle ... generated a fresh per-installation entropy seed; \
 	fi
+	@# The app takes a seed of exactly 64 bytes. One that is not is left for its
+	@# owner to delete, and nothing is packaged beside it.
+	@if [ ! -f "dist/wiiu/apps/$(TARGET)/entropy.bin" ] || \
+		[ $$(wc -c < "dist/wiiu/apps/$(TARGET)/entropy.bin") -ne 64 ]; then \
+		echo "bundle ... REFUSED: dist/wiiu/apps/$(TARGET)/entropy.bin is not a 64-byte entropy seed." >&2; \
+		echo "bundle ... Delete dist/wiiu/apps/$(TARGET)/entropy.bin, then run make bundle again." >&2; \
+		exit 1; \
+	fi
+	@cp $(OUTPUT).wuhb dist/wiiu/apps/
 	@echo bundle ... dist/wiiu/apps/$(TARGET).wuhb
 
 #---------------------------------------------------------------------------------
