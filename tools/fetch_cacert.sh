@@ -72,7 +72,7 @@ fi
 
 # romfs/ is packaged whole, so work beside it: a killed fetch cannot clean up.
 mkdir -p "$(dirname "$OUT")"
-work=$(cd "$(dirname "$OUT")" && pwd)
+work=$(CDPATH='' cd "$(dirname "$OUT")" && pwd)
 if [ "$(basename "$work")" = romfs ]; then work=$(dirname "$work"); fi
 TMP="$work/.$(basename "$OUT").tmp.$$"
 cleanup() { rm -f "$TMP" "$TMP.f" "$TMP.m"; }
@@ -105,7 +105,7 @@ fetch_system() {
 fetch_remote() {
    if command -v curl >/dev/null 2>&1; then
       echo "fetch_cacert: downloading $URL" >&2
-      curl -fsS --retry 3 --connect-timeout 15 --retry-max-time 60 --proto '=https' --tlsv1.2 -o "$TMP" "$URL"
+      curl -fsS --retry 3 --connect-timeout 15 --retry-max-time 60 --max-time 120 --proto '=https' --tlsv1.2 -o "$TMP" "$URL"
    elif command -v wget >/dev/null 2>&1; then
       echo "fetch_cacert: downloading $URL" >&2
       wget -q --https-only -O "$TMP" "$URL"
