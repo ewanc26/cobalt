@@ -70,13 +70,21 @@ if [ "${1:-}" = "--check" ]; then
    exit 0
 fi
 
-# romfs/ is packaged whole, so work beside it: a killed fetch cannot clean up.
+# romfs/ is packaged whole, so work outside it, in the build/ that `make clean`
+# removes: a fetch killed outright cannot clean up after itself.
 mkdir -p "$(dirname "$OUT")"
 work=$(CDPATH='' cd "$(dirname "$OUT")" && pwd)
-if [ "$(basename "$work")" = romfs ]; then work=$(dirname "$work"); fi
+if [ "$(basename "$work")" = romfs ]; then
+   work="$(dirname "$work")/build"
+   mkdir -p "$work"
+fi
 TMP="$work/.$(basename "$OUT").tmp.$$"
 cleanup() { rm -f "$TMP" "$TMP.f" "$TMP.m"; }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# Exit on a signal, so the line above runs: dash skips it otherwise.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fetch_system() {
    # A named store is the only one tried: falling back would bundle roots the
@@ -189,5 +197,5 @@ if [ -n "$MISSING" ] && [ -f "$MISSING" ]; then
    cat "$MISSING" >&2
    rm -f "$MISSING"
 fi
-trap - EXIT INT TERM
+trap - EXIT HUP INT TERM
 echo "fetch_cacert: wrote $OUT ($count certificates)" >&2

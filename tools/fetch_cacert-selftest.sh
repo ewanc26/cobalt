@@ -131,6 +131,23 @@ check "bundle accepts a good one" bundle "$tmp/good.pem"
 check "and packages the app" packaged
 cp "$tmp/good.pem" "$tmp/old.pem"; touch -t 202001010000 "$tmp/old.pem"
 check "an old but sound one still packages" bundle "$tmp/old.pem"
+# A refusal must not leave an earlier build looking like the new one.
+rebundle() { # bundle-file, keeping what is in dist/
+    mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$1"
+}
+seed="$tmp/pkg/dist/wiiu/apps/app/entropy.bin"
+cp "$seed" "$tmp/seed"
+check "a refused bundle fails" not rebundle "$tmp/nowhere.pem"
+check "leaving no earlier package in dist/" not packaged
+check "but moved aside under build/" [ -s "$tmp/pkg/build/app.wuhb.previous" ]
+check "and saying so" grep -q "app.wuhb.previous" "$tmp/log"
+check "with the entropy seed untouched" cmp -s "$seed" "$tmp/seed"
+check "the next good bundle packages again" rebundle "$tmp/good.pem"
+check "into dist/" packaged
+check "without Wolfram it is refused too" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS= OFILES= CACERT="$tmp/good.pem"
+check "and again leaves nothing in dist/" not packaged
+rebundle "$tmp/good.pem"
+
 # A .wuhb built without the store, newer than the one now being bundled.
 echo stale > "$tmp/pkg/app.wuhb"
 check "bundle packs again whatever the dates say" bundle "$tmp/old.pem"
@@ -166,6 +183,28 @@ with_cdpath() {
         COBALT_CACERT_SOURCE=remote COBALT_CACERT_FULL=0 sh "$here/fetch_cacert.sh" romfs/cacert.pem)
 }
 check "a relative path works with CDPATH set" with_cdpath
+
+# A fetch that dies part-way. The stub signals the script that called it.
+mkdir -p "$tmp/die" "$tmp/killed/romfs"
+cat > "$tmp/die/curl" <<'F'
+#!/bin/sh
+while [ "$1" != -o ]; do shift; done
+echo partial > "$2"
+kill -"$SIG" "$PPID"
+F
+chmod +x "$tmp/die/curl"
+die() { # signal
+    env SIG="$1" PATH="$tmp/die:$PATH" COBALT_CACERT_SOURCE=remote \
+        sh "$here/fetch_cacert.sh" "$tmp/killed/romfs/cacert.pem" > "$tmp/log" 2>&1
+}
+stray() { [ -n "$(find "$tmp/killed" "$tmp/killed/romfs" -maxdepth 1 -name '.cacert*' -o -maxdepth 1 -name 'cacert.pem.tmp*')" ]; }
+echo "previous bundle" > "$tmp/killed/romfs/cacert.pem"
+check "a fetch hung up on fails" not die HUP
+check "leaving no temporary file" [ -z "$(find "$tmp/killed" -name '.cacert*')" ]
+check "and the previous bundle" grep -qx "previous bundle" "$tmp/killed/romfs/cacert.pem"
+check "a fetch killed outright fails" not die KILL
+check "leaving nothing in the root or romfs/" not stray
+check "only under build/, which make clean removes" [ -n "$(find "$tmp/killed/build" -name '.cacert*')" ]
 
 # wget keeps the server's date, which would make a new bundle look old to make.
 sed 's/exec cp "/exec cp -p "/' "$tmp/spy/curl" > "$tmp/spy/dated" && cat "$tmp/spy/dated" > "$tmp/spy/curl"
