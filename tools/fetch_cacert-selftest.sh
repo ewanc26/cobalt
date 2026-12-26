@@ -151,6 +151,18 @@ check "a build that fails is an error" not mk "$tmp/pkg" -o buildinfo bundle TAR
 check "with nothing left in dist/ either" not packaged
 rebundle "$tmp/good.pem"
 
+# An openssl that writes part of a seed and then fails.
+mkdir -p "$tmp/badssl"
+printf '#!/bin/sh\nprintf half\nexit 1\n' > "$tmp/badssl/openssl"
+chmod +x "$tmp/badssl/openssl"
+whole_seed() { [ "$(wc -c < "$seed" | tr -d ' ')" = 64 ]; }
+mv "$seed" "$tmp/seed.aside"
+check "bundle fails when openssl fails" not mk "$tmp/pkg" -o all bundle TARGET=app OUTPUT="$tmp/pkg/app" WOLFRAM_LIBS=x OFILES= CACERT="$tmp/good.pem" PATH="$tmp/badssl:$PATH"
+check "leaving no entropy seed behind" [ ! -e "$seed" ]
+check "the next bundle succeeds" rebundle "$tmp/good.pem"
+check "with a whole seed" whole_seed
+check "and no temporary seed left" [ -z "$(find "$tmp/pkg/dist" "$tmp/pkg/build" -name 'entropy.bin?*')" ]
+
 # A .wuhb built without the store, newer than the one now being bundled.
 echo stale > "$tmp/pkg/app.wuhb"
 check "bundle packs again whatever the dates say" bundle "$tmp/old.pem"
