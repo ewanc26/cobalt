@@ -21,7 +21,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
-- A failed `openssl rand` during `make bundle` no longer leaves an empty or partial `entropy.bin` that later runs keep. One already left behind is not replaced: if `dist/wiiu/apps/cobalt/entropy.bin` is not 64 bytes, delete it and bundle again. ([#380](https://github.com/ewanc26/cobalt/issues/380))
+- A failed `openssl rand` during `make bundle` no longer leaves an empty or partial `entropy.bin` that later runs keep. One already left behind is not replaced: if `dist/wiiu/apps/cobalt/entropy.bin` is not 64 bytes, delete it, bundle again and copy the new one over the copy on your SD card. ([#380](https://github.com/ewanc26/cobalt/issues/380))
 
 - A failed or refused `make bundle` no longer leaves the earlier `dist/wiiu/apps/cobalt.wuhb` in place; it is moved to `build/`. An interrupted certificate fetch no longer leaves temporary files in the top of the repository (any already there can be deleted by hand). ([#378](https://github.com/ewanc26/cobalt/pull/378))
 
