@@ -65,6 +65,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Changed
 
+- If Cobalt cannot finish setting up its entropy seed on the SD card, it now stays offline and says so. ([#385](https://github.com/ewanc26/cobalt/pull/385))
+
 - The entropy seed on the SD card is now combined with the console's clock before it is used, and `make bundle` writes a new seed each time it runs. ([#384](https://github.com/ewanc26/cobalt/pull/384))
 
 - Fetching the certificate bundle now names any wanted root that is no longer in Mozilla's set, instead of leaving it out silently, and refuses a source holding fewer than 50 certificates. The README says what TLS Cobalt uses, and that it has no post-quantum key exchange. ([#332](https://github.com/ewanc26/cobalt/issues/332))
