@@ -14,6 +14,7 @@ tests/users/
 # as a network bug. `make cacert` refreshes it.
 romfs/cacert.pem
 romfs/cacert.pem.tmp.*
+.cacert.pem.tmp.*
 
 # Stamped by `make buildinfo` (commit, build number, date).
 src/util/buildinfo_gen.h

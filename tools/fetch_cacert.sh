@@ -66,11 +66,14 @@ if [ "${1:-}" = "--check" ]; then
       echo "fetch_cacert: $FILE is older than ${MAX_CA_AGE_DAYS} days; re-fetch it" >&2
       exit 1
    fi
-   echo "fetch_cacert: $FILE is fresh ($count certificates)" >&2
+   echo "fetch_cacert: $FILE passes ($count certificates)" >&2
    exit 0
 fi
 
-TMP="${OUT}.tmp.$$"
+# romfs/ is packaged whole, so work beside it: a killed fetch cannot clean up.
+work=$(dirname "$OUT")
+if [ "$(basename "$work")" = romfs ]; then work="$work/.."; fi
+TMP="$work/.$(basename "$OUT").tmp.$$"
 cleanup() { rm -f "$TMP" "$TMP.f" "$TMP.m"; }
 trap cleanup EXIT INT TERM
 
@@ -103,7 +106,7 @@ fetch_system() {
 fetch_remote() {
    if command -v curl >/dev/null 2>&1; then
       echo "fetch_cacert: downloading $URL" >&2
-      curl -fsS --proto '=https' --tlsv1.2 -o "$TMP" "$URL"
+      curl -fsS --retry 3 --proto '=https' --tlsv1.2 -o "$TMP" "$URL"
    elif command -v wget >/dev/null 2>&1; then
       echo "fetch_cacert: downloading $URL" >&2
       wget -q --https-only -O "$TMP" "$URL"
