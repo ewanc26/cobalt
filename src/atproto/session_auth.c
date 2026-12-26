@@ -285,6 +285,19 @@ cobalt_session_run_oauth(const cobalt_job_input *in, cobalt_job_result *r, cobal
    if (g_session.have_ca) {
       wf_xrpc_client_set_ca_bundle(client, g_session.ca_path);
    }
+   wf_status hook = wf_xrpc_client_set_tls_rng(client, cobalt_rng_mbedtls, NULL);
+#ifdef COBALT_E2E_HOST
+   /* A host curl has no mbedTLS hook to install. */
+   if (hook == WF_ERR_UNSUPPORTED) {
+      hook = WF_OK;
+   }
+#endif
+   if (hook != WF_OK) {
+      COBALT_LOGE("session: could not set up the OAuth-node client (%d)", (int) hook);
+      wf_xrpc_client_free(client);
+      cobalt_session_set_message(r, "Could not set up the OAuth-node client.");
+      return;
+   }
 
    wf_oauth_pair_hooks hooks;
    memset(&hooks, 0, sizeof(hooks));

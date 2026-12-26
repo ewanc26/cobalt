@@ -68,6 +68,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Changed
 
+- Signing in through an OAuth node stops with "Could not set up the OAuth-node client." if its connection cannot be set up.
+
 - If Cobalt cannot finish setting up its entropy seed on the SD card, it stays offline and says so. ([#385](https://github.com/ewanc26/cobalt/pull/385))
 
 - The entropy seed on the SD card is now combined with the console's clock before it is used, and `make bundle` writes a new seed each time it runs. ([#384](https://github.com/ewanc26/cobalt/pull/384))
