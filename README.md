@@ -355,7 +355,10 @@ installation and uses its own deterministic generator for subsequent draws,
 while also providing the required entropy to Wolfram and its TLS transport.
 
 The seed is rotated on boot. A missing seed prevents network authentication
-rather than silently falling back to weaker randomness.
+rather than silently falling back to weaker randomness. So does a seed that
+cannot be set up fully, for example because the card cannot be written:
+Cobalt then says `seed setup failed`. Check that the SD card is writable and
+start Cobalt again.
 
 ## Building
 
