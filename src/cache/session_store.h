@@ -32,6 +32,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -117,6 +118,9 @@ int cobalt_session_store_zeros_open(const char *path);
 void cobalt_session_store_set_rename_for_test(int (*fn)(const char *, const char *));
 /* Stands in for fsync(); NULL restores it. */
 void cobalt_session_store_set_fsync_for_test(int (*fn)(int));
+/* Stands in for fread() when a swap falls back to copying; NULL restores it. */
+void cobalt_session_store_set_copy_read_for_test(
+   size_t (*fn)(void *, size_t, size_t, FILE *));
 
 /* True if a stored session file is present. Does not attempt to decrypt it. */
 bool cobalt_session_store_exists(void);

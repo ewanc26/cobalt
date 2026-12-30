@@ -365,6 +365,15 @@ cobalt_session_store_set_rename_for_test(int (*fn)(const char *, const char *))
    rename_fn = fn ? fn : rename;
 }
 
+static size_t (*copy_read_fn)(void *, size_t, size_t, FILE *) = fread;
+
+void
+cobalt_session_store_set_copy_read_for_test(
+   size_t (*fn)(void *, size_t, size_t, FILE *))
+{
+   copy_read_fn = fn ? fn : fread;
+}
+
 /* CTR is its own inverse, so one routine serves save and load. */
 static bool
 crypt_in_place(const unsigned char key[DEVICE_KEY_SIZE],
@@ -534,17 +543,39 @@ shred_if_keyless(const char *path)
    }
 }
 
-/* For when rename() will not do it: the same bytes, written straight over. */
+/*
+ * For when rename() will not do it: the same bytes, written straight over.
+ * The whole file is read and checked before `to` is opened, so a card that
+ * stops part way through the read leaves `from` as the only copy and it is
+ * kept, rather than a short copy counting as a good one and `from` going.
+ * The size on the card says how much there should be: fewer bytes than that,
+ * a read error, or a byte more than that are all a failed copy, as is a file
+ * too small or too large to be a session at all.
+ */
 static bool
 copy_session_file(const char *from, const char *to, bool must)
 {
    static unsigned char bytes[HEADER_SIZE + PAYLOAD_MAX];
+   struct stat st;
+   if (stat(from, &st) != 0 || !S_ISREG(st.st_mode) ||
+       st.st_size < HEADER_SIZE + 8 || st.st_size > (long) sizeof(bytes)) {
+      COBALT_LOGW("session store: %s is not a session file to copy", from);
+      return false;
+   }
+   const size_t want = (size_t) st.st_size;
    FILE *in = fopen(from, "rb");
    if (!in) {
       return false;
    }
-   const size_t n = fread(bytes, 1, sizeof(bytes), in);
+   const size_t n = copy_read_fn(bytes, 1, want, in);
+   const bool read_ok = n == want && !ferror(in) && fgetc(in) == EOF &&
+                        !ferror(in);
    fclose(in);
+   if (!read_ok) {
+      COBALT_LOGW("session store: could not read %s whole, keeping it", from);
+      wipe(bytes, sizeof(bytes));
+      return false;
+   }
    FILE *out = fopen(to, "wb");
    if (!out) {
       wipe(bytes, sizeof(bytes));
@@ -555,6 +586,9 @@ copy_session_file(const char *from, const char *to, bool must)
       ok = false;
    }
    wipe(bytes, sizeof(bytes));
+   if (!ok) {
+      remove(to); /* a part copy beside the whole one in `from` helps nobody */
+   }
    return ok;
 }
 

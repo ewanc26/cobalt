@@ -436,6 +436,89 @@ test_session_store_unflushed_reseal(const char *root)
    CHECK(cobalt_session_store_clear());
 }
 
+/* A card that stops part way through reading the temporary file back. */
+static size_t copy_read_calls;
+static size_t copy_read_limit;
+
+static size_t
+short_copy_read(void *ptr, size_t size, size_t nmemb, FILE *f)
+{
+   copy_read_calls++;
+   return fread(ptr, size, nmemb < copy_read_limit ? nmemb : copy_read_limit,
+                f);
+}
+
+/* Claims the whole file while leaving a byte of it unread. */
+static size_t
+lying_copy_read(void *ptr, size_t size, size_t nmemb, FILE *f)
+{
+   copy_read_calls++;
+   const size_t got = fread(ptr, size, nmemb - 1, f);
+   (void) got;
+   return nmemb;
+}
+
+static void
+test_session_store_copy_read_error(const char *root)
+{
+   begin("a short read copying a session in keeps the temporary file");
+
+   char path[512];
+   char tmp[512];
+   snprintf(path, sizeof(path), "%s/users/0/session.dat", root);
+   snprintf(tmp, sizeof(tmp), "%s/users/0/session.dat.tmp", root);
+   cobalt_stored_session written;
+   static cobalt_stored_session read;
+   fill_session(&written);
+   CHECK(cobalt_session_store_clear());
+   CHECK(cobalt_session_store_save(&written));
+
+   /* Rename will not do it and the copy read stops short, then gives
+    * nothing at all: no part copy is left as session.dat, the temporary
+    * file stays, and it is what loads. */
+   cobalt_session_store_set_rename_for_test(rename_fails);
+   for (int i = 0; i < 2; i++) {
+      snprintf(written.refresh_jwt, sizeof(written.refresh_jwt),
+               "REFRESH-COPY-%d", i);
+      copy_read_calls = 0;
+      copy_read_limit = i == 0 ? 16 : 0;
+      cobalt_session_store_set_copy_read_for_test(short_copy_read);
+      CHECK(cobalt_session_store_save(&written));
+      CHECK(copy_read_calls == 1);
+      CHECK(file_size(tmp) > 0);
+      CHECK(file_size(path) < 0);
+      CHECK(cobalt_session_store_load(&read));
+      CHECK(strcmp(read.refresh_jwt, written.refresh_jwt) == 0);
+      CHECK(file_size(tmp) > 0);
+      CHECK(file_size(path) < 0);
+      /* Reading whole again finishes that swap before the next save. */
+      cobalt_session_store_set_copy_read_for_test(NULL);
+      CHECK(cobalt_session_store_load(&read));
+      CHECK(file_size(path) > 0);
+      CHECK(file_size(tmp) < 0);
+   }
+
+   /* A read that claims more than it took is caught the same way. */
+   snprintf(written.refresh_jwt, sizeof(written.refresh_jwt),
+            "REFRESH-COPY-LIE");
+   cobalt_session_store_set_copy_read_for_test(lying_copy_read);
+   CHECK(cobalt_session_store_save(&written));
+   CHECK(file_size(tmp) > 0);
+   CHECK(file_size(path) < 0);
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(strcmp(read.refresh_jwt, written.refresh_jwt) == 0);
+   CHECK(file_size(tmp) > 0);
+
+   /* With the card reading whole again, the copy finishes the swap. */
+   cobalt_session_store_set_copy_read_for_test(NULL);
+   CHECK(cobalt_session_store_load(&read));
+   CHECK(strcmp(read.refresh_jwt, written.refresh_jwt) == 0);
+   CHECK(file_size(path) > 0);
+   CHECK(file_size(tmp) < 0);
+   cobalt_session_store_set_rename_for_test(NULL);
+   CHECK(cobalt_session_store_clear());
+}
+
 /* An erase cut short leaves a key of zeros, which anyone could use. */
 static void
 test_session_store_zeroed_key(const char *root)
@@ -7317,6 +7400,7 @@ main(int argc, char **argv)
    test_session_store_roundtrip(root);
    test_session_store_zeroed_key(root);
    test_session_store_unflushed_reseal(root);
+   test_session_store_copy_read_error(root);
    test_session_store_clear(root);
    test_session_store_rejects_damage(root);
    test_session_store_needs_entropy();
