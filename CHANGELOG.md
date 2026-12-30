@@ -21,6 +21,8 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- If the SD card stops part way through reading a saved sign-in back while it is being copied into place, the part copy no longer counts as a good one: the complete temporary file is kept and still loads, instead of being removed. ([#352](https://github.com/ewanc26/cobalt/issues/352))
+
 - `make bundle` now refuses a `dist/wiiu/apps/cobalt/entropy.bin` that is not 64 bytes and says to delete it. It also puts the `.wuhb` in `dist/` only once a good seed is there. ([#382](https://github.com/ewanc26/cobalt/pull/382))
 
 - A failed `openssl rand` during `make bundle` no longer leaves an empty or partial `entropy.bin` that later runs keep. One already left behind is not replaced: `make bundle` now says to delete it (see above); then bundle again and copy the new one over the copy on your SD card. ([#380](https://github.com/ewanc26/cobalt/issues/380))
