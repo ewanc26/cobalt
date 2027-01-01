@@ -264,6 +264,8 @@ typedef struct {
    char root_cid[COBALT_POST_CID_MAX];
 
    cobalt_post_mod mod;
+
+   bool following_author;   /* the reader follows who wrote it */
 } cobalt_post;
 
 typedef struct {
