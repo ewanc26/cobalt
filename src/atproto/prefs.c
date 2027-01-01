@@ -43,7 +43,9 @@ post_is_hidden(const cobalt_prefs *prefs, const cobalt_post *post, bool home)
          tags[tag_count++] = post->facets[i].target;
       }
    }
-   return cobalt_prefs_text_is_muted(prefs, post->text, tags, tag_count);
+   /* A word can be set to spare accounts the reader follows. */
+   return wf_muted_list_match(&prefs->muted, post->text, tags, (size_t) tag_count,
+                              post->following_author);
 }
 
 int

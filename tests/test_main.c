@@ -1511,6 +1511,21 @@ test_prefs(void)
    CHECK(!cobalt_prefs_text_is_muted(NULL, "cat", NULL, 0));
    CHECK(p.muted.count == 2);
 
+   /* A word set to spare followed accounts hides only the others' posts; an
+    * ordinary word hides both. */
+   static cobalt_feed follows;
+   memset(&follows, 0, sizeof(follows));
+   CHECK(wf_muted_list_add(&p.muted, "dog", true, false, true, NULL));
+   for (int i = 0; i < 4; i++) {
+      snprintf(follows.posts[i].text, sizeof(follows.posts[i].text), "%s",
+               i < 2 ? "a dog" : "a cat");
+      follows.posts[i].following_author = i % 2 == 0;
+   }
+   follows.count = 4;
+   CHECK(cobalt_prefs_filter_feed(&p, &follows, 0, true) == 3);
+   CHECK(follows.count == 1 && follows.posts[0].following_author);
+   CHECK(strcmp(follows.posts[0].text, "a dog") == 0);
+
    /* Hide reposts is Cobalt's own rule, and only on the home timeline. */
    static cobalt_feed feed;
    memset(&feed, 0, sizeof(feed));

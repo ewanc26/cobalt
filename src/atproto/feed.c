@@ -747,6 +747,7 @@ fill_from_view(cobalt_post *post, const wf_agent_post_view *view, int64_t now)
 
    snprintf(post->uri, sizeof(post->uri), "%s", view->uri ? view->uri : "");
    snprintf(post->cid, sizeof(post->cid), "%s", view->cid ? view->cid : "");
+   post->following_author = view->author_following != NULL;
 
    /* A display name is optional and frequently absent; the handle always
     * exists, so it is the fallback rather than showing an empty line. */
