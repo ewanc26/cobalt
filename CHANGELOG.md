@@ -21,6 +21,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- The log no longer warns that image loaders failed to start when a cache only asked for one, and the memory report shows the total in Cemu as well. ([#388](https://github.com/ewanc26/cobalt/pull/388))
 - If the SD card stops part way through reading a saved sign-in back while it is being copied into place, the part copy no longer counts as a good one: the complete temporary file is kept and still loads, instead of being removed. ([#352](https://github.com/ewanc26/cobalt/issues/352))
 
 - `make bundle` now refuses a `dist/wiiu/apps/cobalt/entropy.bin` that is not 64 bytes and says to delete it. It also puts the `.wuhb` in `dist/` only once a good seed is there. ([#382](https://github.com/ewanc26/cobalt/pull/382))
