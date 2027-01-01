@@ -32,8 +32,10 @@ arena_capacity(void)
    const uint32_t size = MEMGetSizeForMBlockExpHeap(base);
    uint32_t mem2_start = 0;
    uint32_t mem2_size = 0;
-   if (OSGetMemBound(OS_MEM2, &mem2_start, &mem2_size) != 0 ||
-       size > mem2_size) {
+   /* Judged by what it wrote, not what it returned: Cemu 2.6.0 fills in both
+    * figures but hands the request's own number back in place of 0. */
+   OSGetMemBound(OS_MEM2, &mem2_start, &mem2_size);
+   if (size > mem2_size) {
       return 0;
    }
    return size;
