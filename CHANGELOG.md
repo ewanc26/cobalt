@@ -68,7 +68,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Changed
 
-- Signing in through an OAuth node stops with "Could not set up the OAuth-node client." if its connection cannot be set up.
+- Signing in through an OAuth node stops with "Could not set up the OAuth-node client." if its connection cannot be set up. ([#389](https://github.com/ewanc26/cobalt/pull/389))
 
 - If Cobalt cannot finish setting up its entropy seed on the SD card, it stays offline and says so. ([#385](https://github.com/ewanc26/cobalt/pull/385))
 
