@@ -2168,6 +2168,95 @@ test_console_oauth(const char *svc)
    cobalt_rng_shutdown();
 }
 
+/* A start-up resume keeps the saved sign-in through a temporary failure, and
+ * clears it only when the server refuses the credentials. */
+static bool
+resume_keeps(const char *service)
+{
+   static cobalt_stored_session s;
+   memset(&s, 0, sizeof(s));
+   s.kind = COBALT_SESSION_LEGACY;
+   snprintf(s.service, sizeof(s.service), "%s", service);
+   snprintf(s.handle, sizeof(s.handle), "ewancroft.uk");
+   snprintf(s.did, sizeof(s.did), "did:plc:abc");
+   snprintf(s.access_jwt, sizeof(s.access_jwt), "a.b.c");
+   snprintf(s.refresh_jwt, sizeof(s.refresh_jwt), "d.e.f");
+   CHECK(cobalt_session_store_save(&s));
+
+   cobalt_job_result r;
+   CHECK(cobalt_session_begin_resume());
+   CHECK(wait_job(&r) && !r.ok);
+   return stored_is(COBALT_SESSION_LEGACY, "d.e.f");
+}
+
+static void
+test_resume_failures(void)
+{
+   static const struct {
+      int status;
+      const char *body;
+      bool keep;
+   } CASES[] = {
+      { 500, "{\"error\":\"InternalServerError\"}", true },
+      { 502, "<html>bad gateway</html>", true },
+      { 503, "{\"error\":\"NotEnoughResources\"}", true },
+      { 504, "", true },
+      { 408, "", true },
+      { 429, "{\"error\":\"RateLimitExceeded\"}", true },
+      { 401, "{\"error\":\"AuthenticationRequired\"}", false },
+      { 400, "{\"error\":\"ExpiredToken\"}", false },
+      { 400, "{\"error\":\"AccountTakedown\"}", false },
+      { 403, "{\"error\":\"AccountDeactivated\"}", false },
+   };
+
+   unsigned char seed[COBALT_ENTROPY_SEED_SIZE];
+   memset(seed, 0x5a, sizeof seed);
+   CHECK(cobalt_rng_init(seed, sizeof seed));
+
+   wf_mock_pds *pds = NULL;
+   int port = 0;
+   char svc[64];
+   CHECK(wf_mock_pds_start(&pds, &port) == WF_OK);
+   snprintf(svc, sizeof svc, "http://127.0.0.1:%d", port);
+
+   for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+      CHECK(wf_mock_pds_register_status(pds, "com.atproto.server.refreshSession",
+                                        (unsigned) CASES[i].status,
+                                        CASES[i].body) == WF_OK);
+      const bool kept = resume_keeps(svc);
+      /* Gone from the card, not merely unreadable. */
+      if (!CASES[i].keep) {
+         CHECK(!cobalt_session_store_exists());
+      }
+      checks++;
+      if (kept != CASES[i].keep) {
+         failures++;
+         printf("FAIL resume after HTTP %d %s: sign-in %s\n", CASES[i].status,
+                CASES[i].body, kept ? "kept" : "deleted");
+      }
+   }
+
+   /* What a server error kept still signs in once the server is back. */
+   CHECK(wf_mock_pds_register_status(pds, "com.atproto.server.refreshSession", 503,
+                                     "") == WF_OK);
+   CHECK(resume_keeps(svc));
+   CHECK(wf_mock_pds_register(pds, "com.atproto.server.refreshSession",
+      "{\"did\":\"did:plc:abc\",\"handle\":\"ewancroft.uk\","
+      "\"accessJwt\":\"g.h.i\",\"refreshJwt\":\"j.k.l\",\"active\":true}") == WF_OK);
+   cobalt_job_result r;
+   CHECK(cobalt_session_begin_resume());
+   CHECK(wait_job(&r) && r.ok);
+   CHECK(stored_is(COBALT_SESSION_LEGACY, "j.k.l"));
+
+   /* No answer at all. */
+   wf_mock_pds_stop(pds);
+   CHECK(resume_keeps(svc));
+   wf_mock_pds_free(pds);
+
+   cobalt_session_store_clear();
+   cobalt_rng_shutdown();
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2360,6 +2449,7 @@ main(int argc, char **argv)
    test_group_management();
    test_list_writes();
    test_feeds();
+   test_resume_failures();
 
    wf_mock_pds_free(pds);
    printf("%d checks, %d failures\n", checks, failures);

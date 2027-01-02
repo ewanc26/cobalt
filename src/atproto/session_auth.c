@@ -713,11 +713,15 @@ cobalt_session_run_resume(cobalt_job_result *r, cobalt_auth_state *state)
    if (status != WF_OK) {
       COBALT_LOGW("session: resume failed (%d)", (int) status);
       cobalt_session_describe_failure(r, status, COBALT_JOB_RESUME);
+      /* Read before the agent goes. */
+      const long http = wf_agent_session_http_status(g_session.wf);
       cobalt_session_teardown_agent();
       /* A refresh JWT the server has rejected is never coming back, so do not
-       * leave it on the card to fail again on the next boot. Transport failures
-       * are different — those are worth retrying with the same credentials. */
-      if (status == WF_ERR_HTTP || status == WF_ERR_AUTH) {
+       * leave it on the card to fail again on the next boot. No answer, a rate
+       * limit, a server error or a request timeout say nothing about the
+       * token: those are worth retrying with the same credentials. */
+      const bool temporary = http == 408 || (http >= 500 && http <= 599);
+      if (status == WF_ERR_AUTH || (status == WF_ERR_HTTP && !temporary)) {
          cobalt_session_store_clear();
       }
       return;
