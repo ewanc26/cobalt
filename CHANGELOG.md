@@ -21,6 +21,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 
 ### Fixed
 
+- A server error or request timeout while Cobalt starts up no longer deletes your saved sign-in, so you do not have to type your app password again. ([wolfram#466](https://github.com/ewanc26/wolfram/pull/466))
 - A muted word set to skip accounts you follow now leaves their posts in your feeds. ([#379](https://github.com/ewanc26/cobalt/issues/379))
 - The Wolfram pin moves from v0.57.0 to v0.62.0. Handle and identity lookups no longer carry your access token. ([#379](https://github.com/ewanc26/cobalt/issues/379))
 
