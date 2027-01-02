@@ -22,7 +22,7 @@ the GitHub release notes, so keep the `## [x.y.z] - date` headings exact.
 ### Fixed
 
 - A muted word set to skip accounts you follow now leaves their posts in your feeds. ([#379](https://github.com/ewanc26/cobalt/issues/379))
-- The Wolfram pin moves from v0.57.0 to v0.61.0. Handle and identity lookups no longer carry your access token. ([#379](https://github.com/ewanc26/cobalt/issues/379))
+- The Wolfram pin moves from v0.57.0 to v0.62.0. Handle and identity lookups no longer carry your access token. ([#379](https://github.com/ewanc26/cobalt/issues/379))
 
 - The log no longer warns that image loaders failed to start when a cache only asked for one, and the memory report shows the total in Cemu as well. ([#388](https://github.com/ewanc26/cobalt/pull/388))
 - If the SD card stops part way through reading a saved sign-in back while it is being copied into place, the part copy no longer counts as a good one: the complete temporary file is kept and still loads, instead of being removed. ([#352](https://github.com/ewanc26/cobalt/issues/352))
