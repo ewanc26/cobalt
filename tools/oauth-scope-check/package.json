@@ -11,6 +11,11 @@
     "@atproto/pds": "0.7.3"
   },
   "overrides": {
-    "fast-xml-parser": "^5.12.1"
+    "fast-xml-parser": "^5.12.1",
+    "nodemailer": "^10.1.4",
+    "sharp": "^0.35.6",
+    "kysely": "^0.29.10",
+    "undici": "^8.14.1",
+    "domutils": "^4.2.0"
   }
 }
